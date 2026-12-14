@@ -288,7 +288,7 @@ let helpSections: [(title: String, keys: [(String, String)])] = [
         ("↵", tr("Open the card", "カードを開く")), ("f", tr("Find", "探す")), ("esc", tr("Back / put away", "戻る・しまう")),
     ]),
     (tr("Cards", "カード"), [
-        ("n", tr("New card in this column", "この列に新しく")), ("x", tr("Finish", "完了")), ("r  e", tr("Rename", "名前を変える")),
+        ("i", tr("New card under this one", "この下に新しく")), ("x", tr("Finish", "完了")), ("r  e", tr("Rename", "名前を変える")),
         ("d", tr("Deadline", "期限")), ("p", tr("Priority", "緊急度")), ("⇧ R", tr("Repeat", "繰り返し")),
         ("t", tr("To the top", "一番上へ")), ("⌫ ⌫", tr("Delete", "消す")),
     ]),
@@ -426,7 +426,7 @@ func moveTarget(lanes: [Lane], from c: Int, dir: Int) -> BoardStatus? {
     return lanes[c + dir].status
 }
 
-/// The status a new card (n) goes in: the column you are on, unless that is a Done column or Linear;
+/// The status a new card (i) goes in: the column you are on, unless that is a Done column or Linear;
 /// then the first To do column.
 func newCardStatus(lanes: [Lane], at c: Int?) -> BoardStatus {
     if let c, lanes.indices.contains(c), let s = lanes[c].status, s.kind != .done { return s }
@@ -510,7 +510,7 @@ func listKey(chars: String, keyCode: UInt16) -> ListKey? {
     case "w": return .spaces
     case "e": return .edit
     case "t": return .top
-    case "n", "a": return .new
+    case "i", "a": return .new
     case "f", "/": return .find
     case ":": return .palette
     case "?": return .help
@@ -669,7 +669,7 @@ enum Command: CaseIterable, Equatable {
     var key: String? {
         switch self {
         case .help: return "?"
-        case .new: return "n"
+        case .new: return "i"
         case .spaces: return "w"
         case .columns: return "⌘,"
         case .refresh: return "⌘R"

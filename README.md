@@ -6,8 +6,8 @@ A keyboard-first board for your to-dos on macOS, in black and vermilion. You and
 
 Tap **Command+Shift** (on their own) or press **⌃⇧T** anywhere: a window opens in the middle of the screen, like Raycast. Everything works from the keyboard, and Esc puts it away.
 
-- `n` writes a new card in the column you are on (In progress starts it). `@tomorrow 9:00` at the end sets a deadline (`12/20 15:00`, `fri`, `+3d`, `明日 15時` also work).
-- A board like Linear, with the statuses you choose (`⌘,`), details, priority, repeats, sorting (`s`) and workspaces (`⇧Space` or `w` to switch, `n` there for a new one). `h` `j` `k` `l` move between cards, `Space` grabs a card and `h` `j` `k` `l` carry it, `f` finds, `Enter` opens a card, `x` finishes, `d` sets a deadline, `t` moves to the top, `⌫⌫` deletes.
+- `i` writes a new card right under the one you are on (at the top of an empty column) (In progress starts it). `@tomorrow 9:00` at the end sets a deadline (`12/20 15:00`, `fri`, `+3d`, `明日 15時` also work).
+- A board like Linear, with the statuses you choose (`⌘,`), details, priority, repeats, sorting (`s`) and workspaces (`⇧Space` or `w` to switch, `i` there for a new one). `h` `j` `k` `l` move between cards, `Space` grabs a card and `h` `j` `k` `l` carry it, `f` finds, `Enter` opens a card, `x` finishes, `d` sets a deadline, `t` moves to the top, `⌫⌫` deletes.
 - `⌘K` (or `:`) opens the command palette for everything else: Linear, settings, quitting.
 - Overdue to-dos are marked; you get a notification when a deadline comes (9:00 for a deadline without a time).
 - Your Linear issues are listed too (optional, read-only).
@@ -63,12 +63,12 @@ Tap Command+Shift or press **⌃⇧T** anywhere to open the window. It starts in
 | `x` | Finish the to-do (bring back a done one) |
 | `d` | Set the deadline: `h` / `l` pick Today · Tomorrow · +3d · +1w · None and Enter sets it, or type a date (12/20 15:00, fri); Esc cancels |
 | `w` | Switch workspaces (separate boards); also the name at the top left |
-| `⇧Space` | Workspaces: `j` `k` and Enter switch, `n` makes a new one |
+| `⇧Space` | Workspaces: `j` `k` and Enter switch, `i` makes a new one |
 | `s` | Sort: as you arranged them, deadline, priority, newest, oldest, title (remembered) |
 | `t` | Move to the top |
 | `⌫` twice | Delete |
-| `n` | New card in this column (Enter adds, Esc cancels) |
-| `⌘,` | Statuses (the columns), also from "Statuses" in the top bar; by mouse or keys (`n` add, Enter rename, `t` kind, `J` `K` reorder, `⌫⌫` remove) |
+| `i` | New card under the selected one (Enter adds, Esc cancels) |
+| `⌘,` | Statuses (the columns), also from "Statuses" in the top bar; by mouse or keys (`i` add, Enter rename, `t` kind, `J` `K` reorder, `⌫⌫` remove) |
 | `⇧R` | Repeat: `h` / `l` pick None · Daily · Weekdays · Weekly · Monthly, Enter. Finishing it adds the next one, due at the next time |
 | `⌘R` | Refresh |
 | Tab | Input ↔ list |

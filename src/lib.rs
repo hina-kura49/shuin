@@ -544,6 +544,22 @@ impl List {
         Ok(())
     }
 
+    /// Put an item right after another one (a new card under the selected one).
+    pub fn place_after(&mut self, id: u64, after: u64) -> Result<(), Error> {
+        if id == after {
+            return Ok(());
+        }
+        self.find(after)?;
+        let t = self.remove(id)?;
+        let i = self
+            .todos
+            .iter()
+            .position(|t| t.id == after)
+            .ok_or(Error::NotFound(after))?;
+        self.todos.insert(i + 1, t);
+        Ok(())
+    }
+
     /// Swap the places of two items (reordering a column on the board).
     pub fn swap(&mut self, a: u64, b: u64) -> Result<(), Error> {
         let i = self
@@ -856,6 +872,19 @@ mod tests {
         l.set_repeat(next, Repeat::parse("daily").unwrap()).unwrap();
         l.set_status(next, "done", 8).unwrap();
         assert_eq!(l.todos.len(), 3);
+    }
+
+    #[test]
+    fn place_after_puts_it_under() {
+        let mut l = list();
+        for t in ["a", "b", "c"] {
+            l.add(t, false, None, 0).unwrap();
+        }
+        let d = l.add("d", false, None, 0).unwrap();
+        l.place_after(d, 1).unwrap();
+        let order: Vec<&str> = l.todos.iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(order, ["a", "d", "b", "c"]);
+        assert_eq!(l.place_after(d, 99), Err(Error::NotFound(99)));
     }
 
     #[test]

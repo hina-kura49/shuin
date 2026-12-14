@@ -166,4 +166,12 @@ fn repeat_and_guide() {
     assert!(next["due"].is_string());
     assert!(!e.run(&["repeat", "2", "sometimes"]).status.success());
     assert_eq!(e.out(&["repeat", "2", "none"]), "#2 does not repeat");
+    e.out(&["add", "third"]);
+    e.out(&["add", "--after", "2", "under two"]);
+    let list = e.out(&["list"]);
+    assert!(
+        list.find("under two").unwrap() < list.find("third").unwrap(),
+        "{list}"
+    );
+    assert!(!e.run(&["add", "--after", "99", "x"]).status.success());
 }

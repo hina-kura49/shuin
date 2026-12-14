@@ -306,7 +306,7 @@ final class AppModel: ObservableObject {
             addingStatus = false
             draft = st.name
             focus = .statusName
-        case ("n", _), ("a", _):
+        case ("i", _), ("n", _), ("a", _):
             addingStatus = true
             draft = ""
             focus = .statusName
@@ -425,12 +425,20 @@ final class AppModel: ObservableObject {
     }
 
     /// n: write a new card in the column you are on (or in `lane`, from a column's +).
+    /// The new card goes right under this one; nil: at the top of its column.
+    @Published var newAfter: Int?
+
+    /// i: write a new card right under the selected one (in an empty column, or from the column's +
+    /// or the top bar, at the top), so it appears where you are looking.
     func startNew(in lane: Int? = nil) {
         detail = nil
         settingsOpen = false
-        let st = newCardStatus(lanes: lanes, at: lane ?? gridPosition(selection, in: columns)?.0)
+        let pos = gridPosition(selection, in: columns)
+        let st = newCardStatus(lanes: lanes, at: lane ?? pos?.0)
+        let col = lanes.firstIndex(of: .status(st)) ?? 0
+        if lane == nil, let pos, pos.0 == col, case .todo(let id) = selection { newAfter = id } else { newAfter = nil }
         draft = ""
-        focus = .newCard(lanes.firstIndex(of: .status(st)) ?? 0)
+        focus = .newCard(col)
     }
 
     /// Enter on a new card: add it ("text @deadline") in that column. Then select it.
@@ -438,6 +446,7 @@ final class AppModel: ObservableObject {
         let (text, due) = splitDue(draft)
         guard !text.isEmpty else { focus = .list; return }
         var args = ["add"]
+        if let after = newAfter { args += ["--after", String(after)] } else if sort == .manual { args.append("--top") }
         if let due { args += ["--due", due] }
         args += ["--", text]
         let st = lanes.indices.contains(column) ? lanes[column].status : nil
@@ -545,7 +554,7 @@ final class AppModel: ObservableObject {
             if c == "j" { spacesIndex = min(spacesIndex + 1, n - 1) }
             else if c == "k" { spacesIndex = max(spacesIndex - 1, 0) }
             else if c == "w" { spacesOpen = false }
-            else if c == "n" { draft = ""; focus = .spaceName }
+            else if c == "i" || c == "n" { draft = ""; focus = .spaceName }
             else if let d = Int(c), d >= 1, d <= n { switchSpace(spaces[d - 1]) }
         }
         return true
@@ -941,8 +950,8 @@ struct PanelView: View {
                 HStack(spacing: 6) {
                     RoundedRectangle(cornerRadius: 4).fill(Look.accent).frame(width: 16, height: 16)
                         .overlay(Text(String(spaceTitle(model.space).prefix(1))).font(.system(size: 10, weight: .bold)).foregroundColor(.white))
-                    Text(spaceTitle(model.space)).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundColor(Look.faint)
+                    Text(spaceTitle(model.space)).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .medium)).foregroundColor(Look.faint)
                 }
                 .padding(.horizontal, 8).frame(height: 28)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
@@ -953,7 +962,7 @@ struct PanelView: View {
             Rectangle().fill(Look.hairline).frame(width: 1, height: 20)
             // Only takes keys after f or / (or a click), so h/j/k/l always move on the board
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 14, weight: .regular))
                 .foregroundColor(model.focus == .add ? .primary : Look.faint)
                 .frame(width: 16)
             TextField(tr("Find  (f)", "探す（f）"), text: $model.newText)
@@ -968,7 +977,7 @@ struct PanelView: View {
             }
             // the same things as the keys, for the mouse
             HStack(spacing: 2) {
-                ToolbarButton(icon: "plus", label: tr("New", "新しく"), key: "n") { model.startNew() }
+                ToolbarButton(icon: "plus", label: tr("New", "新しく"), key: "i") { model.startNew() }
                 ToolbarButton(icon: "arrow.up.arrow.down", label: model.sort == .manual ? tr("Sort", "並び替え") : model.sort.title, key: "s") {
                     model.detail = nil; model.settingsOpen = false; model.paletteOpen = false
                     if model.sortOpen { model.sortOpen = false } else { model.openSort() }
@@ -1028,16 +1037,16 @@ struct PanelView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 StatusIcon(kind: lane.status?.kind)
-                Text(lane.status?.title ?? "Linear").font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                Text(lane.status?.title ?? "Linear").font(.system(size: 12.5, weight: .regular)).lineLimit(1)
                 Text("\(items.count)").font(.system(size: 12)).foregroundColor(Look.faint)
                 Spacer()
                 if lane == .linear && model.linearLoading { ProgressView().controlSize(.mini) }
                 if let s = lane.status, s.kind != .done {
                     Button { model.startNew(in: i) } label: {
-                        Image(systemName: "plus").font(.system(size: 11, weight: .medium)).foregroundColor(Look.faint)
+                        Image(systemName: "plus").font(.system(size: 11, weight: .regular)).foregroundColor(Look.faint)
                     }
                     .buttonStyle(.plain)
-                    .help(tr("New card here (n)", "ここに新しく（n）"))
+                    .help(tr("New card here (i)", "ここに新しく（i）"))
                 }
             }
             .padding(.horizontal, 12).frame(height: 36)
@@ -1046,8 +1055,13 @@ struct PanelView: View {
                     LazyVStack(spacing: 8) {
                         if lane == .linear, let e = model.linearError { note(e.message) }
                         if items.isEmpty && model.focus != .newCard(i) { emptyNote(lane) }
-                        ForEach(items, id: \.self) { item in card(item).id(item) }
-                        if model.focus == .newCard(i) { newCard(i).id("new") }
+                        let writing = model.focus == .newCard(i)
+                        let under = model.newAfter.map { NavItem.todo($0) }.flatMap { items.contains($0) ? $0 : nil }
+                        if writing && under == nil { newCard(i).id("new") }
+                        ForEach(items, id: \.self) { item in
+                            card(item).id(item)
+                            if writing && item == under { newCard(i).id("new") }
+                        }
                     }
                     .padding(.horizontal, 8).padding(.top, 2).padding(.bottom, 16)  // room for a lifted card
                 }
@@ -1075,7 +1089,7 @@ struct PanelView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(tr("New", "新しく")).font(.system(size: 11, design: .monospaced)).foregroundColor(Look.accent)
             TextField(tr("What to do  @tomorrow 9:00", "やること　@明日 9時 で期限"), text: $model.draft, axis: .vertical)
-                .textFieldStyle(.plain).font(.system(size: 13.5, weight: .medium)).lineLimit(1...4)
+                .textFieldStyle(.plain).font(.system(size: 13.5, weight: .regular)).lineLimit(1...4)
                 .focused($field, equals: .newCard(i))
                 .onSubmit { model.submitNew(column: i) }
             if let due = splitDue(model.draft).due {
@@ -1102,9 +1116,9 @@ struct PanelView: View {
     private func emptyNote(_ lane: Lane) -> some View {
         let s: String
         switch lane.status?.kind {
-        case .todo: s = model.newText.isEmpty ? tr("Nothing here. n makes one.", "ありません。n で作れます。")
+        case .todo: s = model.newText.isEmpty ? tr("Nothing here. i makes one.", "ありません。i で作れます。")
                                               : tr("No match.", "見つかりません。")
-        case .started: s = tr("n makes one; Space + l carries one here.", "n で作る・space + l で運べます。")
+        case .started: s = tr("i makes one; Space + l carries one here.", "i で作る・space + l で運べます。")
         case .done: s = tr("Nothing yet.", "まだありません。")
         case nil: s = tr("No open issues.", "担当の課題はありません。")
         }
@@ -1124,12 +1138,12 @@ struct PanelView: View {
     private var spacesPicker: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline) {
-                Text(tr("Workspaces", "ワークスペース")).font(.system(size: 18, weight: .semibold))
+                Text(tr("Workspaces", "ワークスペース")).font(.system(size: 18, weight: .medium))
                 Spacer()
                 Button { model.draft = ""; model.focus = .spaceName } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
-                        Text(tr("New workspace", "新しいワークスペース")).font(.system(size: 12.5, weight: .medium))
+                        Image(systemName: "plus").font(.system(size: 11, weight: .medium))
+                        Text(tr("New workspace", "新しいワークスペース")).font(.system(size: 12.5, weight: .regular))
                     }
                     .foregroundColor(.white).padding(.horizontal, 10).frame(height: 28)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Look.accent))
@@ -1147,7 +1161,7 @@ struct PanelView: View {
                         .overlay(Text(String(spaceTitle(sp).prefix(1))).font(.system(size: 10.5, weight: .bold)).foregroundColor(.white))
                     Text(spaceTitle(sp)).font(.system(size: 14))
                     Spacer()
-                    if sp == model.space { Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundColor(Look.accent) }
+                    if sp == model.space { Image(systemName: "checkmark").font(.system(size: 12, weight: .medium)).foregroundColor(Look.accent) }
                 }
                 .padding(.horizontal, 10).frame(height: 38)
                 .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color.primary.opacity(0.07) : .clear))
@@ -1166,7 +1180,7 @@ struct PanelView: View {
                         .focused($field, equals: .spaceName)
                         .onSubmit(model.submitSpaceName)
                     Button(tr("Make", "作る")) { model.submitSpaceName() }.buttonStyle(.plain)
-                        .font(.system(size: 12.5, weight: .medium)).foregroundColor(Look.accent)
+                        .font(.system(size: 12.5, weight: .regular)).foregroundColor(Look.accent)
                     Button(tr("Cancel", "やめる")) { model.focus = .list }.buttonStyle(.plain)
                         .font(.system(size: 12.5)).foregroundColor(Look.faint)
                 }
@@ -1182,7 +1196,7 @@ struct PanelView: View {
 
     private var sortPicker: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(tr("Sort the cards by", "どの順に並べますか")).font(.system(size: 18, weight: .semibold))
+            Text(tr("Sort the cards by", "どの順に並べますか")).font(.system(size: 18, weight: .medium))
                 .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 12)
             ForEach(Array(SortOrder.allCases.enumerated()), id: \.offset) { i, o in
                 let on = i == model.sortIndex
@@ -1190,7 +1204,7 @@ struct PanelView: View {
                     Text("\(i + 1)").font(.system(size: 11.5).monospacedDigit()).foregroundColor(Look.faint).frame(width: 16)
                     Text(o.title).font(.system(size: 14))
                     Spacer()
-                    if o == model.sort { Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundColor(Look.accent) }
+                    if o == model.sort { Image(systemName: "checkmark").font(.system(size: 12, weight: .medium)).foregroundColor(Look.accent) }
                 }
                 .padding(.horizontal, 10).frame(height: 38)
                 .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color.primary.opacity(0.07) : .clear))
@@ -1210,7 +1224,7 @@ struct PanelView: View {
 
     private var palette: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(tr("Commands", "コマンド")).font(.system(size: 10.5, weight: .semibold)).foregroundColor(Look.faint)
+            Text(tr("Commands", "コマンド")).font(.system(size: 10.5, weight: .medium)).foregroundColor(Look.faint)
                 .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 6)
             ForEach(Array(Command.allCases.enumerated()), id: \.offset) { i, c in
                 HStack(spacing: 12) {
@@ -1257,7 +1271,7 @@ struct PanelView: View {
             if model.sort != .manual { Text(" · " + model.sort.title).foregroundColor(Look.faint) }
             if s.overdue > 0 {
                 Text(" · ").foregroundColor(Look.faint)
-                Text(tr("\(s.overdue) overdue", "期限切れ \(s.overdue)")).fontWeight(.semibold).foregroundColor(Look.accent)
+                Text(tr("\(s.overdue) overdue", "期限切れ \(s.overdue)")).fontWeight(.medium).foregroundColor(Look.accent)
             }
         }
     }
@@ -1268,7 +1282,7 @@ struct PanelView: View {
         if model.paletteOpen { return [("↵", tr("Run", "実行")), ("esc", tr("Back", "戻る"))] }
         if model.sortOpen { return [("j k", tr("Choose", "選ぶ")), ("↵", tr("Sort", "並べる")), ("esc", tr("Back", "戻る"))] }
         if model.focus == .spaceName { return [("↵", tr("Make", "作る")), ("esc", tr("Cancel", "やめる"))] }
-        if model.spacesOpen { return [("j k", tr("Choose", "選ぶ")), ("↵", tr("Switch", "切り替え")), ("n", tr("New", "新しく")), ("esc", tr("Back", "戻る"))] }
+        if model.spacesOpen { return [("j k", tr("Choose", "選ぶ")), ("↵", tr("Switch", "切り替え")), ("i", tr("New", "新しく")), ("esc", tr("Back", "戻る"))] }
         if model.grabbing {
             return [("hjkl", tr("Move the card", "カードを動かす")), ("space", tr("Drop", "置く"))]
         }
@@ -1281,7 +1295,7 @@ struct PanelView: View {
         if model.focus == .statusName { return [("↵", tr("Save", "保存")), ("esc", tr("Cancel", "やめる"))] }
         if model.focus == .add { return [("↵", tr("To the board", "ボードへ")), ("esc", tr("Clear", "やめる"))] }
         if model.settingsOpen {
-            return [("j k", tr("Choose", "選ぶ")), ("n", tr("Add", "足す")), ("↵", tr("Rename", "名前")), ("t", tr("Kind", "種類")),
+            return [("j k", tr("Choose", "選ぶ")), ("i", tr("Add", "足す")), ("↵", tr("Rename", "名前")), ("t", tr("Kind", "種類")),
                     ("J K", tr("Reorder", "並べ替え")), ("⌫⌫", tr("Remove", "消す")), ("esc", tr("Back", "戻る"))]
         }
         if model.detail != nil {
@@ -1290,10 +1304,10 @@ struct PanelView: View {
         }
         switch model.selection {
         case .todo: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("space", tr("Grab", "つかむ")),
-                            ("x", tr("Done", "完了")), ("d", tr("Due", "期限")), ("p", tr("Priority", "緊急度")), ("s", tr("Sort", "並び替え")), ("n", tr("New", "新しく"))]
+                            ("x", tr("Done", "完了")), ("d", tr("Due", "期限")), ("p", tr("Priority", "緊急度")), ("s", tr("Sort", "並び替え")), ("i", tr("New", "新しく"))]
         case .done: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("space", tr("Grab", "つかむ")), ("x", tr("Undo", "戻す"))]
         case .linear: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("⌘K", tr("Commands", "コマンド"))]
-        case nil: return [("n", tr("New", "新しく")), ("f", tr("Find", "探す")), ("⌘,", tr("Statuses", "ステータス")), ("⌘K", tr("Commands", "コマンド"))]
+        case nil: return [("i", tr("New", "新しく")), ("f", tr("Find", "探す")), ("⌘,", tr("Statuses", "ステータス")), ("⌘K", tr("Commands", "コマンド"))]
         }
     }
 }
@@ -1338,7 +1352,7 @@ struct StatusIcon: View {
 
 func keycap(_ k: String) -> some View {
     Text(k)
-        .font(.system(size: 10.5, weight: .medium))
+        .font(.system(size: 10.5, weight: .regular))
         .foregroundColor(.secondary)
         .padding(.horizontal, 4).frame(minWidth: 17, minHeight: 16)
         .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.primary.opacity(0.14), lineWidth: 1))
@@ -1435,11 +1449,11 @@ struct TodoCard: View {
                 StatusIcon(kind: model.status(of: todo).kind, size: 12).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1.5 }
                 if editingText {
                     TextField("", text: $model.draft, axis: .vertical)
-                        .textFieldStyle(.plain).font(.system(size: 13.5, weight: .medium)).lineLimit(1...4)
+                        .textFieldStyle(.plain).font(.system(size: 13.5, weight: .regular)).lineLimit(1...4)
                         .focused(field, equals: .editText(todo.id))
                         .onSubmit { model.submitEdit(todo.id) }
                 } else {
-                    Text(todo.text).font(.system(size: 13.5, weight: .medium))
+                    Text(todo.text).font(.system(size: 13.5, weight: .regular))
                         .strikethrough(todo.done, color: Look.faint)
                         .foregroundColor(todo.done ? Look.faint : .primary)
                         .lineLimit(3).fixedSize(horizontal: false, vertical: true)
@@ -1507,7 +1521,7 @@ struct ToolbarButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 11.5, weight: .medium))
+                Image(systemName: icon).font(.system(size: 11.5, weight: .regular))
                 Text(label).font(.system(size: 12))
             }
             .foregroundColor(hover ? .primary : Look.faint)
@@ -1570,18 +1584,18 @@ struct HelpView: View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(tr("Everything works from the keyboard", "操作はすべてキーボードで"))
-                    .font(.system(size: 17, weight: .semibold))
-                Text(tr("Tap ⌘⇧ (or ⌃⇧T) anywhere to open this window, and Esc to put it away. Press n to write a card; \"@tomorrow 9:00\" at the end sets a deadline.",
-                        "どこからでも ⌘⇧（または ⌃⇧T）でこの窓が開き、Esc でしまえます。n でカードを書き、最後に「@明日 9時」と書くと期限になります。"))
+                    .font(.system(size: 17, weight: .medium))
+                Text(tr("Tap ⌘⇧ (or ⌃⇧T) anywhere to open this window, and Esc to put it away. Press i to write a card; \"@tomorrow 9:00\" at the end sets a deadline.",
+                        "どこからでも ⌘⇧（または ⌃⇧T）でこの窓が開き、Esc でしまえます。i でカードを書き、最後に「@明日 9時」と書くと期限になります。"))
                     .font(.system(size: 12.5)).foregroundColor(.secondary).lineLimit(2)
             }
             HStack(alignment: .top, spacing: 28) {
                 ForEach(Array(helpSections.enumerated()), id: \.offset) { _, sec in
                     VStack(alignment: .leading, spacing: 9) {
-                        Text(sec.title).font(.system(size: 10.5, weight: .semibold)).foregroundColor(Look.accent)
+                        Text(sec.title).font(.system(size: 10.5, weight: .medium)).foregroundColor(Look.accent)
                         ForEach(Array(sec.keys.enumerated()), id: \.offset) { _, k in
                             HStack(spacing: 10) {
-                                Text(k.0).font(.system(size: 11.5, weight: .medium, design: .rounded))
+                                Text(k.0).font(.system(size: 11.5, weight: .regular, design: .rounded))
                                     .padding(.horizontal, 6).frame(minWidth: 26, minHeight: 21)
                                     .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.07)))
                                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.primary.opacity(0.12)))
@@ -1704,11 +1718,11 @@ struct DetailView: View {
                     .font(.system(size: 12))
                     if editingText {
                         TextField("", text: $model.draft, axis: .vertical)
-                            .textFieldStyle(.plain).font(.system(size: 22, weight: .semibold)).lineLimit(1...4)
+                            .textFieldStyle(.plain).font(.system(size: 22, weight: .medium)).lineLimit(1...4)
                             .focused(field, equals: .editText(todo.id))
                             .onSubmit { model.submitEdit(todo.id) }
                     } else {
-                        Text(todo.text).font(.system(size: 22, weight: .semibold))
+                        Text(todo.text).font(.system(size: 22, weight: .medium))
                             .fixedSize(horizontal: false, vertical: true)
                             .onTapGesture { model.startEdit(todo.id) }
                     }
@@ -1824,12 +1838,12 @@ struct ColumnSettings: View {
         return ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(tr("Statuses", "ステータスの設定")).font(.system(size: 18, weight: .semibold))
+                    Text(tr("Statuses", "ステータスの設定")).font(.system(size: 18, weight: .medium))
                     Spacer()
                     Button { model.startAddingStatus() } label: {
                         HStack(spacing: 5) {
-                            Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
-                            Text(tr("Add a status", "ステータスを足す")).font(.system(size: 12.5, weight: .medium))
+                            Image(systemName: "plus").font(.system(size: 11, weight: .medium))
+                            Text(tr("Add a status", "ステータスを足す")).font(.system(size: 12.5, weight: .regular))
                         }
                         .foregroundColor(.white)
                         .padding(.horizontal, 10).frame(height: 28)
@@ -1854,7 +1868,7 @@ struct ColumnSettings: View {
                             .focused(field, equals: .statusName)
                             .onSubmit(model.submitStatusName)
                         Button(tr("Add", "足す")) { model.submitStatusName() }.buttonStyle(.plain)
-                            .font(.system(size: 12.5, weight: .medium)).foregroundColor(Look.accent)
+                            .font(.system(size: 12.5, weight: .regular)).foregroundColor(Look.accent)
                         Button(tr("Cancel", "やめる")) { model.focus = .list }.buttonStyle(.plain)
                             .font(.system(size: 12.5)).foregroundColor(Look.faint)
                     }
@@ -1893,7 +1907,7 @@ struct StatusRow: View {
                     .focused(field, equals: .statusName)
                     .onSubmit(model.submitStatusName)
                 Button(tr("Save", "保存")) { model.submitStatusName() }.buttonStyle(.plain)
-                    .font(.system(size: 12.5, weight: .medium)).foregroundColor(Look.accent)
+                    .font(.system(size: 12.5, weight: .regular)).foregroundColor(Look.accent)
             } else {
                 Text(status.title).font(.system(size: 14))
                     .onTapGesture(count: 2) { model.settingsIndex = index; model.startRenamingStatus() }
@@ -1909,7 +1923,7 @@ struct StatusRow: View {
                 Text(tr("Remove? (cards move to a status of the same kind)", "消しますか？（カードは同じ種類のステータスへ）"))
                     .font(.system(size: 11.5)).foregroundColor(Look.accent)
                 Button(tr("Remove", "消す")) { model.removeStatus(status) }.buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .semibold)).foregroundColor(Look.accent)
+                    .font(.system(size: 12, weight: .medium)).foregroundColor(Look.accent)
                 Button(tr("Keep", "やめる")) { model.pendingStatusDelete = nil }.buttonStyle(.plain)
                     .font(.system(size: 12)).foregroundColor(Look.faint)
             } else if hover || on {
@@ -1967,7 +1981,7 @@ struct LinearCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 StatusIcon(kind: issue.stateType == "started" ? .started : .todo, size: 12)
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1.5 }
-                Text(issue.title).font(.system(size: 13.5, weight: .medium)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                Text(issue.title).font(.system(size: 13.5, weight: .regular)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
             }
             if let d = issue.dueDate, let due = Due(d) {
                 Chip(icon: "calendar", text: dueText(due))

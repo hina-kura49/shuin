@@ -124,7 +124,7 @@ g.spaceUp(); check(!g.active, "the key-up of the drop does nothing")
 g.spaceDown(canGrab: false); check(!g.active, "nothing to grab (Done, Linear)")
 g.spaceDown(canGrab: true); g.drop(); check(!g.active, "Esc drops")
 check(listKey(chars: "x", keyCode: 7) == .finish && listKey(chars: "q", keyCode: 12) == nil, "x finishes, unknown")
-check(listKey(chars: "\r", keyCode: KeyCode.enter) == .activate && listKey(chars: "n", keyCode: 45) == .new, "Enter edits, n makes new")
+check(listKey(chars: "\r", keyCode: KeyCode.enter) == .activate && listKey(chars: "i", keyCode: 34) == .new && listKey(chars: "n", keyCode: 45) == nil, "Enter opens, i makes new")
 check(duePresetMoved(0, by: 1) == 1 && duePresetMoved(0, by: -1) == 0 && duePresetMoved(4, by: 1) == 4, "h/l through the deadline choices")
 let sortSet = [Todo(id: 1, text: "b", dueKey: "2026-12-20", created: 3, priority: 3),
                Todo(id: 2, text: "a", created: 1, priority: 1),

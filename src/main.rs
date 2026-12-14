@@ -9,8 +9,9 @@ const HELP: &str = "\
 shuin - a to-do list in the macOS menu bar
 
 Usage (add --space NAME before the command to use another workspace; main by default):
-  shuin add [--top] [--due WHEN] [--priority P] [--repeat R] [--from NAME] TEXT...
-                                               add a to-do (--top: make it the next one)
+  shuin add [--top | --after ID] [--due WHEN] [--priority P] [--repeat R] [--from NAME] TEXT...
+                                               add a to-do (--top: make it the next one;
+                                               --after: right under that one)
   shuin list [--all] [--json]                show open to-dos (--all: finished ones too)
   shuin done ID...                           mark as done
   shuin undo ID...                           mark as not done
@@ -96,11 +97,13 @@ fn run(args: &[String]) -> Result<String, String> {
             let mut due_arg = None;
             let mut priority = 0;
             let mut repeat = None;
+            let mut after = None;
             let mut words = vec![];
             let mut it = rest.iter();
             while let Some(a) = it.next() {
                 match a.as_str() {
                     "--top" => top = true,
+                    "--after" => after = Some(parse_id(it.next().ok_or("--after needs an ID")?)?),
                     "--from" => from = Some(it.next().ok_or("--from needs a name")?.clone()),
                     "--repeat" | "-r" => {
                         let r = it
@@ -134,6 +137,9 @@ fn run(args: &[String]) -> Result<String, String> {
                     l.set_due(id, due)?;
                     l.set_priority(id, priority)?;
                     l.set_repeat(id, repeat)?;
+                    if let Some(a) = after {
+                        l.place_after(id, a)?;
+                    }
                     Ok(id)
                 })
                 .map_err(s)?;
