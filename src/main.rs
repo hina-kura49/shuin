@@ -16,6 +16,7 @@ Usage:
   todobar edit ID TEXT...                      change the text
   todobar due ID WHEN                          set the deadline (WHEN: none to remove it)
   todobar top ID                               move to the top (the next one)
+  todobar swap ID OTHER                        swap the places of two to-dos
   todobar rm ID...                             delete
   todobar clear                                delete every finished to-do
   todobar show                                 print the menu bar text
@@ -179,6 +180,14 @@ fn run(args: &[String]) -> Result<String, String> {
                 .update(|l| ids.iter().rev().try_for_each(|&id| l.top(id)))
                 .map_err(s)?;
             Ok(format!("moved {} to the top", join_ids(&ids)))
+        }
+        "swap" => {
+            let ids = ids(rest)?;
+            let [a, b] = ids[..] else {
+                return Err("usage: todobar swap ID OTHER".into());
+            };
+            store.update(|l| l.swap(a, b)).map_err(s)?;
+            Ok(format!("swapped #{a} and #{b}"))
         }
         "rm" | "remove" | "delete" => {
             let ids = ids(rest)?;

@@ -273,9 +273,19 @@ func moveCardCommand(from column: BoardColumn, dir: Int, id: Int) -> [String]? {
     }
 }
 
+/// The card to swap places with when the grabbed card moves up (-1) or down (+1) in its column.
+/// Only To do and In progress cards are reordered (Done is in the order they were finished).
+func swapNeighbor(_ sel: NavItem?, in cols: [[NavItem]], dir: Int) -> (Int, Int)? {
+    guard let (c, r) = gridPosition(sel, in: cols), c <= BoardColumn.doing.rawValue,
+          case .todo(let id) = cols[c][r], cols[c].indices.contains(r + dir),
+          case .todo(let other) = cols[c][r + dir]
+    else { return nil }
+    return (id, other)
+}
+
 /// What a key does on the board (when no text field is being typed in).
 enum ListKey: Equatable {
-    case down, up, left, right, first, last, moveLeft, moveRight
+    case down, up, left, right, first, last, moveLeft, moveRight, moveUp, moveDown
     case activate, dueDate, edit, top, delete, add, search, palette, refresh
 }
 
@@ -302,6 +312,8 @@ func listKey(chars: String, keyCode: UInt16) -> ListKey? {
     case "l": return .right
     case "H": return .moveLeft
     case "L": return .moveRight
+    case "J": return .moveDown
+    case "K": return .moveUp
     case "g": return .first
     case "G": return .last
     case "x": return .activate

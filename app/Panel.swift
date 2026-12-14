@@ -27,6 +27,8 @@ final class AppModel: ObservableObject {
     @Published var pendingDelete: Int?  // ⌫ once marks, ⌫ again deletes
     @Published var paletteOpen = false  // ⌘K or ":" — every other action, by keyboard
     @Published var paletteIndex = 0
+    /// Shift is held: the selected card is "grabbed" and H/J/K/L move it.
+    @Published var grabbing = false
     /// After moving a card, keep it selected in its new column once the list comes back.
     private var follow: NavItem?
     var runCommand: (Command) -> Void = { _ in }
@@ -72,7 +74,8 @@ final class AppModel: ObservableObject {
 
     private func setSnapshot(_ snap: Snapshot) {
         let old = columns
-        snapshot = snap
+        // cards slide to their new places
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) { snapshot = snap }
         if let f = follow, gridPosition(f, in: columns) != nil {
             selection = f
             follow = nil
@@ -151,6 +154,13 @@ final class AppModel: ObservableObject {
         guard let args = moveCardCommand(from: col, dir: dir, id: id) else { return }
         follow = args[0] == "done" ? .done(id) : .todo(id)
         change(args)
+    }
+
+    /// Shift+J / Shift+K: move the grabbed card down / up in its column.
+    func moveCardVertically(dir: Int) {
+        guard let (id, other) = swapNeighbor(selection, in: columns, dir: dir) else { return }
+        follow = .todo(id)
+        change(["swap", String(id), String(other)])
     }
 
     func startDue(_ id: Int) {
@@ -284,6 +294,8 @@ final class AppModel: ObservableObject {
         case .last: selection = gridMoved(selection, in: cols, dx: 0, dy: 10_000)
         case .moveLeft: moveCard(dir: -1)
         case .moveRight: moveCard(dir: 1)
+        case .moveDown: moveCardVertically(dir: 1)
+        case .moveUp: moveCardVertically(dir: -1)
         case .add, .search: focus = .add
         case .palette: openPalette()
         case .refresh: refresh(); refreshLinear(force: true)
@@ -405,12 +417,12 @@ struct PanelView: View {
                 note(tr("Could not read the list: ", "一覧を読めませんでした: ") + model.cliPath, color: .red)
             }
             if let e = model.lastError { note(e, color: .red) }
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: 4) {
                 ForEach(shown, id: \.self) { c in
                     column(c, cols[c.rawValue])
                 }
             }
-            .padding(.horizontal, 14).padding(.top, 12)
+            .padding(.horizontal, 6).padding(.top, 12)
         }
         .frame(maxHeight: .infinity, alignment: .top)
     }
@@ -424,7 +436,7 @@ struct PanelView: View {
                 Spacer()
                 if c == .linear && model.linearLoading { ProgressView().controlSize(.mini) }
             }
-            .padding(.horizontal, 4).padding(.bottom, 10)
+            .padding(.horizontal, 12).padding(.bottom, 6)
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 8) {
@@ -432,7 +444,7 @@ struct PanelView: View {
                         if items.isEmpty { emptyNote(c) }
                         ForEach(items, id: \.self) { item in card(item).id(item) }
                     }
-                    .padding(.bottom, 12)
+                    .padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 16)  // room for a lifted card
                 }
                 .onChange(of: model.selection) { sel in
                     if let sel, items.contains(sel) { proxy.scrollTo(sel) }
@@ -554,9 +566,12 @@ struct PanelView: View {
     /// Only the few keys that matter for where you are.
     private var hints: [(String, String)] {
         if model.paletteOpen { return [("↵", tr("Run", "実行")), ("esc", tr("Back", "戻る"))] }
+        if model.grabbing, case .todo = model.selection {
+            return [("⇧ H J K L", tr("Move the card", "カードを動かす")), ("⇧", tr("Let go to drop", "離すと置く"))]
+        }
         if model.focus == .add { return [("↵", tr("Add", "足す")), ("⇥", tr("Board", "ボードへ")), ("esc", tr("Leave", "抜ける"))] }
         switch model.selection {
-        case .todo: return [("hjkl", tr("Move", "移動")), ("H L", tr("Move card", "列を移す")), ("x", tr("Done", "完了")),
+        case .todo: return [("hjkl", tr("Move", "移動")), ("⇧", tr("Grab", "つかむ")), ("x", tr("Done", "完了")),
                             ("d", tr("Due", "期限")), ("a", tr("Add", "足す")), ("⌘K", tr("Commands", "コマンド"))]
         case .done: return [("hjkl", tr("Move", "移動")), ("x", tr("Undo", "戻す")), ("⌘K", tr("Commands", "コマンド"))]
         case .linear: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("⌘K", tr("Commands", "コマンド"))]
@@ -624,6 +639,7 @@ struct TodoCard: View {
 
     private var item: NavItem { todo.done ? .done(todo.id) : .todo(todo.id) }
     private var selected: Bool { model.selection == item }
+    private var grabbed: Bool { selected && model.grabbing && !todo.done && model.focus == .list }
     private var editingDue: Bool { model.focus == .editDue(todo.id) }
     private var editingText: Bool { model.focus == .editText(todo.id) }
 
@@ -661,6 +677,12 @@ struct TodoCard: View {
             }
         }
         .modifier(CardBackground(selected: selected, hover: hover))
+        // grabbed: lifted off the board
+        .scaleEffect(grabbed ? 1.035 : 1)
+        .rotationEffect(.degrees(grabbed ? -1.2 : 0))
+        .shadow(color: .black.opacity(grabbed ? 0.28 : 0), radius: grabbed ? 14 : 0, y: grabbed ? 8 : 0)
+        .zIndex(grabbed ? 1 : 0)
+        .animation(.spring(response: 0.22, dampingFraction: 0.7), value: grabbed)
         .onHover { hover = $0 }
         .onTapGesture(count: 2) { if !todo.done { model.startEdit(todo.id) } }
         .onTapGesture { model.selection = item }

@@ -123,4 +123,7 @@ fn deadlines() {
     let json: serde_json::Value = serde_json::from_str(&e.out(&["json"])).unwrap();
     assert_eq!(json["todos"][1]["doing"], true);
     assert_eq!(e.out(&["stop", "2"]), "back to to-do: #2");
+    assert_eq!(e.out(&["swap", "1", "2"]), "swapped #1 and #2");
+    assert!(e.out(&["list"]).starts_with("[ ] #2"));
+    assert!(!e.run(&["swap", "1"]).status.success());
 }

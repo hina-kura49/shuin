@@ -52,7 +52,9 @@ Tap Command+Shift or press **⌃⇧T** anywhere to open the window. It starts in
 | `⌘K` or `:` | Command palette (j / k, Enter or a number; Esc goes back) |
 | `/` | Search (the input at the top) |
 | `h` / `l` (or ← / →) | Previous / next column (To do · In progress · Done · Linear) |
-| `H` / `L` | Move the card to the previous / next column (To do ⇄ In progress ⇄ Done) |
+| Hold `⇧` | Grab the selected card: it lifts off the board |
+| `⇧H` / `⇧L` | Move the grabbed card to the previous / next column (To do ⇄ In progress ⇄ Done); press again to go on to the end |
+| `⇧J` / `⇧K` | Move the grabbed card down / up in its column |
 | `g` / `G` | First / last card in the column |
 | `x`, Enter or Space | Finish the to-do (bring back a done one, open a Linear issue) |
 | `d` | Set the deadline (type it, Enter; Esc cancels) |

@@ -208,6 +208,22 @@ impl List {
         Ok(())
     }
 
+    /// Swap the places of two items (reordering a column on the board).
+    pub fn swap(&mut self, a: u64, b: u64) -> Result<(), Error> {
+        let i = self
+            .todos
+            .iter()
+            .position(|t| t.id == a)
+            .ok_or(Error::NotFound(a))?;
+        let j = self
+            .todos
+            .iter()
+            .position(|t| t.id == b)
+            .ok_or(Error::NotFound(b))?;
+        self.todos.swap(i, j);
+        Ok(())
+    }
+
     /// Remove every finished item and return how many were removed.
     pub fn clear_done(&mut self) -> usize {
         let before = self.todos.len();
@@ -388,6 +404,18 @@ mod tests {
         assert!(l.todos[0].doing && !l.todos[0].done && l.todos[0].done_at.is_none());
         l.set_doing(1, false).unwrap();
         assert!(!l.todos[0].doing && !l.todos[0].done);
+    }
+
+    #[test]
+    fn swap_reorders_and_checks_ids() {
+        let mut l = list();
+        for t in ["a", "b", "c"] {
+            l.add(t, false, None, 0).unwrap();
+        }
+        l.swap(1, 3).unwrap();
+        let texts: Vec<_> = l.todos.iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(texts, ["c", "b", "a"]);
+        assert_eq!(l.swap(1, 9), Err(Error::NotFound(9)));
     }
 
     #[test]
