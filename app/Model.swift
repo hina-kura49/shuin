@@ -590,7 +590,7 @@ enum Command: CaseIterable, Equatable {
     var title: String {
         switch self {
         case .new: return tr("New to-do", "新しく作る")
-        case .columns: return tr("Columns (add, rename, reorder, remove)", "列の設定（増やす・名前・並び・消す）")
+        case .columns: return tr("Statuses (add, rename, reorder, remove)", "ステータスの設定（足す・名前・種類・並び・消す）")
         case .refresh: return tr("Refresh", "更新")
         case .linear: return tr("Linear settings (API key, current cycle)", "Linear の設定（API キー・今のサイクル）")
         case .copyInstructions: return tr("Copy instructions for Claude Code", "Claude Code 向けの指示をコピー")

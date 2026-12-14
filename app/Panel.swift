@@ -245,6 +245,36 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func startAddingStatus() {
+        addingStatus = true
+        draft = ""
+        focus = .statusName
+    }
+
+    func startRenamingStatus() {
+        guard let st = settingsStatus else { return }
+        addingStatus = false
+        draft = st.name
+        focus = .statusName
+    }
+
+    func moveStatus(_ st: BoardStatus, to: Int) {
+        guard let from = snapshot.statuses.firstIndex(of: st), snapshot.statuses.indices.contains(to) else { return }
+        change(["status", to > from ? "right" : "left", st.id]) { ok in if ok { self.settingsIndex = to } }
+    }
+
+    func setStatusKind(_ st: BoardStatus, _ kind: StatusKind) {
+        guard kind != st.kind else { return }
+        change(["status", "kind", st.id, kind.rawValue])
+    }
+
+    func removeStatus(_ st: BoardStatus) {
+        pendingStatusDelete = nil
+        change(["status", "rm", st.id]) { ok in
+            if ok { self.settingsIndex = max(0, min(self.settingsIndex, self.snapshot.statuses.count - 2)) }
+        }
+    }
+
     /// j/k choose, J/K reorder, Enter renames, n adds, t changes the kind, ⌫ twice removes, Esc goes back.
     private func settingsKey(_ e: NSEvent) -> Bool {
         let all = snapshot.statuses
@@ -753,7 +783,7 @@ struct PanelView: View {
                     model.detail = nil; model.settingsOpen = false; model.paletteOpen = false
                     if model.sortOpen { model.sortOpen = false } else { model.openSort() }
                 }
-                ToolbarButton(icon: "rectangle.split.3x1", label: tr("Columns", "列の設定"), key: "⌘,") {
+                ToolbarButton(icon: "rectangle.split.3x1", label: tr("Statuses", "ステータス"), key: "⌘,") {
                     model.sortOpen = false
                     if model.settingsOpen { model.settingsOpen = false } else { model.openSettings() }
                 }
@@ -1007,7 +1037,7 @@ struct PanelView: View {
                             ("x", tr("Done", "完了")), ("d", tr("Due", "期限")), ("p", tr("Priority", "緊急度")), ("s", tr("Sort", "並び替え")), ("n", tr("New", "新しく"))]
         case .done: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("x", tr("Undo", "戻す")), ("⌘K", tr("Commands", "コマンド"))]
         case .linear: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("⌘K", tr("Commands", "コマンド"))]
-        case nil: return [("n", tr("New", "新しく")), ("f", tr("Find", "探す")), ("⌘,", tr("Columns", "列")), ("⌘K", tr("Commands", "コマンド"))]
+        case nil: return [("n", tr("New", "新しく")), ("f", tr("Find", "探す")), ("⌘,", tr("Statuses", "ステータス")), ("⌘K", tr("Commands", "コマンド"))]
         }
     }
 }
@@ -1452,7 +1482,8 @@ struct DetailView: View {
     }
 }
 
-/// ⌘,: the board's columns. Add, rename, change what they mean, reorder, remove.
+/// ⌘, (or "Statuses" in the top bar): the board's columns. Add, rename, change what they mean,
+/// reorder, remove — by keyboard (n, Enter, t, J/K, ⌫⌫) or with the mouse.
 struct ColumnSettings: View {
     @ObservedObject var model: AppModel
     var field: FocusState<Focus?>.Binding
@@ -1460,56 +1491,132 @@ struct ColumnSettings: View {
     var body: some View {
         let all = model.snapshot.statuses
         let counts = Dictionary(grouping: model.snapshot.todos) { model.status(of: $0).id }.mapValues(\.count)
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(tr("Columns", "列の設定")).font(.system(size: 18, weight: .semibold)).padding(.horizontal, 20).padding(.top, 18)
-            Text(tr("Kinds: not started · started · done. A card in a done column is finished.",
-                    "種類は 未着手・進行中・完了 の 3 つ。完了の列に入れたカードは終えたものになります。"))
-                .font(.system(size: 12)).foregroundColor(Look.faint).padding(.horizontal, 20).padding(.bottom, 12)
-            ForEach(Array(all.enumerated()), id: \.offset) { i, st in
-                let on = i == model.settingsIndex
-                HStack(spacing: 12) {
-                    Text("\(i + 1)").font(.system(size: 11.5).monospacedDigit()).foregroundColor(Look.faint).frame(width: 16)
-                    StatusIcon(kind: st.kind, size: 13)
-                    if on && model.focus == .statusName && !model.addingStatus {
-                        TextField("", text: $model.draft).textFieldStyle(.plain).font(.system(size: 14))
+        return ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(tr("Statuses", "ステータスの設定")).font(.system(size: 18, weight: .semibold))
+                    Spacer()
+                    Button { model.startAddingStatus() } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
+                            Text(tr("Add a status", "ステータスを足す")).font(.system(size: 12.5, weight: .medium))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10).frame(height: 28)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Look.accent))
+                    }
+                    .buttonStyle(.plain)
+                    .help(tr("Add a status  n", "ステータスを足す  n"))
+                }
+                .padding(.horizontal, 20).padding(.top, 18)
+                Text(tr("Each status is a column on the board. Its kind decides what a card in it means: not started, started, or done (finished).",
+                        "ステータスはボードの列です。種類で意味が決まります（未着手・進行中・完了）。完了のステータスに入れたカードは終えたものになります。"))
+                    .font(.system(size: 12)).foregroundColor(Look.faint).padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 12)
+                ForEach(Array(all.enumerated()), id: \.offset) { i, st in
+                    StatusRow(model: model, field: field, index: i, status: st, count: counts[st.id] ?? 0, total: all.count)
+                }
+                if model.focus == .statusName && model.addingStatus {
+                    HStack(spacing: 12) {
+                        Text("+").font(.system(size: 13)).foregroundColor(Look.accent).frame(width: 16)
+                        StatusIcon(kind: .started, size: 13)
+                        TextField(tr("New status name (e.g. Review)", "新しいステータスの名前（例: レビュー待ち）"), text: $model.draft)
+                            .textFieldStyle(.plain).font(.system(size: 14))
                             .focused(field, equals: .statusName)
                             .onSubmit(model.submitStatusName)
-                    } else {
-                        Text(st.title).font(.system(size: 14))
+                        Button(tr("Add", "足す")) { model.submitStatusName() }.buttonStyle(.plain)
+                            .font(.system(size: 12.5, weight: .medium)).foregroundColor(Look.accent)
+                        Button(tr("Cancel", "やめる")) { model.focus = .list }.buttonStyle(.plain)
+                            .font(.system(size: 12.5)).foregroundColor(Look.faint)
                     }
-                    Spacer()
-                    if model.pendingStatusDelete == st.id {
-                        Text(tr("⌫ again to remove (cards move to a column of the same kind)", "もう一度 ⌫ で消す（カードは同じ種類の列へ）"))
-                            .font(.system(size: 11.5)).foregroundColor(Look.accent)
-                    }
-                    Text(tr("\(counts[st.id] ?? 0) cards", "\(counts[st.id] ?? 0) 枚")).font(.system(size: 12)).foregroundColor(Look.faint)
-                    Text(st.kind.title).font(.system(size: 12)).foregroundColor(st.kind == .started ? Look.started : st.kind == .done ? Look.accent : Look.faint)
-                        .frame(width: 56, alignment: .trailing)
+                    .padding(.horizontal, 10).frame(height: 40)
+                    .background(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.accent.opacity(0.6), lineWidth: 1))
+                    .padding(.horizontal, 10)
                 }
-                .padding(.horizontal, 10).frame(height: 38)
-                .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color.primary.opacity(0.07) : .clear))
-                .overlay(alignment: .leading) {
-                    if on { Capsule().fill(Look.accent).frame(width: 2.5).padding(.vertical, 10) }
-                }
-                .contentShape(Rectangle())
-                .onTapGesture { model.settingsIndex = i }
-                .padding(.horizontal, 10)
+                if let e = model.lastError { Text(e).font(.system(size: 12)).foregroundColor(.red).padding(.horizontal, 20).padding(.top, 8) }
             }
-            if model.focus == .statusName && model.addingStatus {
-                HStack(spacing: 12) {
-                    Text("+").font(.system(size: 13)).foregroundColor(Look.accent).frame(width: 16)
-                    StatusIcon(kind: .started, size: 13)
-                    TextField(tr("New column name (e.g. Review)", "新しい列の名前（例: レビュー待ち）"), text: $model.draft)
-                        .textFieldStyle(.plain).font(.system(size: 14))
-                        .focused(field, equals: .statusName)
-                        .onSubmit(model.submitStatusName)
-                }
-                .padding(.horizontal, 20).frame(height: 38)
-            }
-            if let e = model.lastError { Text(e).font(.system(size: 12)).foregroundColor(.red).padding(.horizontal, 20).padding(.top, 8) }
-            Spacer()
+            .padding(.bottom, 20)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// One status in the settings: name (double-click to rename), kind (a menu), card count, and on hover
+/// ↑ ↓ and remove.
+struct StatusRow: View {
+    @ObservedObject var model: AppModel
+    var field: FocusState<Focus?>.Binding
+    let index: Int
+    let status: BoardStatus
+    let count: Int
+    let total: Int
+    @State private var hover = false
+
+    private var on: Bool { index == model.settingsIndex }
+    private var renaming: Bool { on && model.focus == .statusName && !model.addingStatus }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text("\(index + 1)").font(.system(size: 11.5).monospacedDigit()).foregroundColor(Look.faint).frame(width: 16)
+            StatusIcon(kind: status.kind, size: 13)
+            if renaming {
+                TextField("", text: $model.draft).textFieldStyle(.plain).font(.system(size: 14))
+                    .focused(field, equals: .statusName)
+                    .onSubmit(model.submitStatusName)
+                Button(tr("Save", "保存")) { model.submitStatusName() }.buttonStyle(.plain)
+                    .font(.system(size: 12.5, weight: .medium)).foregroundColor(Look.accent)
+            } else {
+                Text(status.title).font(.system(size: 14))
+                    .onTapGesture(count: 2) { model.settingsIndex = index; model.startRenamingStatus() }
+                if hover || on {
+                    Button { model.settingsIndex = index; model.startRenamingStatus() } label: {
+                        Image(systemName: "pencil").font(.system(size: 11))
+                    }
+                    .buttonStyle(.plain).foregroundColor(Look.faint).help(tr("Rename  ↵", "名前を変える  ↵"))
+                }
+            }
+            Spacer()
+            if model.pendingStatusDelete == status.id {
+                Text(tr("Remove? (cards move to a status of the same kind)", "消しますか？（カードは同じ種類のステータスへ）"))
+                    .font(.system(size: 11.5)).foregroundColor(Look.accent)
+                Button(tr("Remove", "消す")) { model.removeStatus(status) }.buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .semibold)).foregroundColor(Look.accent)
+                Button(tr("Keep", "やめる")) { model.pendingStatusDelete = nil }.buttonStyle(.plain)
+                    .font(.system(size: 12)).foregroundColor(Look.faint)
+            } else if hover || on {
+                HStack(spacing: 10) {
+                    Button { model.moveStatus(status, to: index - 1) } label: { Image(systemName: "arrow.up") }
+                        .disabled(index == 0).help(tr("Move up  K", "上へ  K"))
+                    Button { model.moveStatus(status, to: index + 1) } label: { Image(systemName: "arrow.down") }
+                        .disabled(index == total - 1).help(tr("Move down  J", "下へ  J"))
+                    Button { model.settingsIndex = index; model.pendingStatusDelete = status.id } label: { Image(systemName: "trash") }
+                        .help(tr("Remove  ⌫⌫", "消す  ⌫⌫"))
+                }
+                .buttonStyle(.plain).font(.system(size: 11.5)).foregroundColor(Look.faint)
+            }
+            Text(tr("\(count) cards", "\(count) 枚")).font(.system(size: 12)).foregroundColor(Look.faint).frame(width: 52, alignment: .trailing)
+            Menu {
+                ForEach(StatusKind.allCases, id: \.self) { k in
+                    Button { model.setStatusKind(status, k) } label: {
+                        if k == status.kind { Label(k.title, systemImage: "checkmark") } else { Text(k.title) }
+                    }
+                }
+            } label: {
+                Text(status.kind.title).font(.system(size: 12))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .tint(status.kind == .started ? Look.started : status.kind == .done ? Look.accent : Color.secondary)
+            .help(tr("Kind  t", "種類  t"))
+        }
+        .padding(.horizontal, 10).frame(height: 40)
+        .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color.primary.opacity(0.07) : hover ? Color.primary.opacity(0.04) : .clear))
+        .overlay(alignment: .leading) {
+            if on { Capsule().fill(Look.accent).frame(width: 2.5).padding(.vertical, 10) }
+        }
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .onTapGesture { model.settingsIndex = index }
+        .padding(.horizontal, 10)
     }
 }
 

@@ -63,7 +63,7 @@ Tap Command+Shift or press **⌃⇧T** anywhere to open the window. It starts in
 | `t` | Move to the top |
 | `⌫` twice | Delete |
 | `n` | New card in this column (Enter adds, Esc cancels) |
-| `⌘,` | Columns: `n` add, Enter rename, `t` kind, `J` `K` reorder, `⌫⌫` remove |
+| `⌘,` | Statuses (the columns), also from "Statuses" in the top bar; by mouse or keys (`n` add, Enter rename, `t` kind, `J` `K` reorder, `⌫⌫` remove) |
 | `r` | Refresh |
 | Tab | Input ↔ list |
 | Esc | Leave a field; in the list, close the panel |
