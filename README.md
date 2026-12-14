@@ -51,15 +51,19 @@ Tap Command+Shift or press **⌃⇧T** anywhere to open the window. It starts in
 | `j` / `k` (or ↓ / ↑) | Move down / up |
 | `⌘K` or `:` | Command palette (j / k, Enter or a number; Esc goes back) |
 | `f` (or `/`) | Find: type to filter, Enter goes back to the board on the first match, Esc on the board clears it |
-| `h` / `l` (or ← / →) | Previous / next column (To do · In progress · Done · Linear) |
+| `h` / `l` (or ← / →) | Previous / next column (your columns, then Linear) |
 | `Space` | Grab the selected card (it lifts off the board). Then `h` / `l` carry it to the previous / next column (To do ⇄ In progress ⇄ Done; press again to go on to the end) and `j` / `k` down / up in its column. Hold Space while moving and let go to drop, or tap Space to pick up and again to put down |
 | `g` / `G` | First / last card in the column |
-| Enter (or `e`) | Edit the card (bring back a done one, open a Linear issue) |
+| Enter | Open the card: title, details, status, deadline, priority (a Linear issue opens in the browser) |
+| `e` | Edit the title |
+| `p` | Priority: `h` / `l` pick Urgent · High · Medium · Low · None and Enter, or `1`–`4` (`0`: none) |
 | `x` | Finish the to-do (bring back a done one) |
 | `d` | Set the deadline: `h` / `l` pick Today · Tomorrow · +3d · +1w · None and Enter sets it, or type a date (12/20 15:00, fri); Esc cancels |
+| `s` | Sort: as you arranged them, deadline, priority, newest, oldest, title (remembered) |
 | `t` | Move to the top |
 | `⌫` twice | Delete |
 | `n` | New card in this column (Enter adds, Esc cancels) |
+| `⌘,` | Columns: `n` add, Enter rename, `t` kind, `J` `K` reorder, `⌫⌫` remove |
 | `r` | Refresh |
 | Tab | Input ↔ list |
 | Esc | Leave a field; in the list, close the panel |
@@ -74,6 +78,10 @@ The key is kept in your login keychain and sent only to `api.linear.app`. TodoBa
 | Command | What it does |
 | --- | --- |
 | `todobar add [--top] [--due WHEN] [--from NAME] TEXT...` | Add a to-do (`--top`: make it the next one) |
+| `todobar priority ID urgent\|high\|medium\|low\|none` | Set the priority |
+| `todobar note ID TEXT...` | Set the details (no TEXT removes them) |
+| `todobar move ID STATUS` | Put it in a column (id or name) |
+| `todobar status` | The columns; `add NAME [--kind todo\|started\|done]`, `rename`, `rm`, `left`, `right`, `kind` |
 | `todobar due ID WHEN` | Set the deadline (`none` removes it) |
 | `todobar list [--all] [--json]` | Show open to-dos (`--all`: finished ones too) |
 | `todobar done ID...` / `undo ID...` | Finish / bring back |

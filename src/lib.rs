@@ -39,6 +39,85 @@ pub struct Todo {
     /// The deadline (its key) that a reminder was already sent for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notified: Option<String>,
+    /// The column (a status id) chosen for it. None: worked out from `done` / `doing`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    /// Details, any length and any number of lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// How urgent, as in Linear: 1 urgent, 2 high, 3 medium, 4 low. 0 (left out): none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub priority: u8,
+}
+
+fn is_zero(n: &u8) -> bool {
+    *n == 0
+}
+
+/// "urgent" / "high" / "medium" / "low" / "none" (also 1–4 and 0, and 緊急・高・中・低・なし).
+pub fn parse_priority(s: &str) -> Option<u8> {
+    match s.trim().to_lowercase().as_str() {
+        "0" | "none" | "no" | "なし" => Some(0),
+        "1" | "urgent" | "u" | "緊急" | "至急" => Some(1),
+        "2" | "high" | "h" | "高" | "高い" => Some(2),
+        "3" | "medium" | "med" | "m" | "中" => Some(3),
+        "4" | "low" | "l" | "低" | "低い" => Some(4),
+        _ => None,
+    }
+}
+
+pub fn priority_name(p: u8) -> &'static str {
+    match p {
+        1 => "urgent",
+        2 => "high",
+        3 => "medium",
+        4 => "low",
+        _ => "none",
+    }
+}
+
+/// What a status means: not started, started, or finished. A to-do in a `Done` status is done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Todo,
+    Started,
+    Done,
+}
+
+impl Kind {
+    pub fn parse(s: &str) -> Option<Kind> {
+        match s.to_lowercase().as_str() {
+            "todo" | "unstarted" | "backlog" => Some(Kind::Todo),
+            "started" | "doing" | "progress" => Some(Kind::Started),
+            "done" | "completed" | "finished" => Some(Kind::Done),
+            _ => None,
+        }
+    }
+}
+
+/// A column on the board.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Status {
+    pub id: String,
+    pub name: String,
+    pub kind: Kind,
+}
+
+/// To do · In progress · Done, used until the statuses are changed.
+pub fn default_statuses() -> Vec<Status> {
+    [
+        ("todo", "To do", Kind::Todo),
+        ("doing", "In progress", Kind::Started),
+        ("done", "Done", Kind::Done),
+    ]
+    .into_iter()
+    .map(|(id, name, kind)| Status {
+        id: id.into(),
+        name: name.into(),
+        kind,
+    })
+    .collect()
 }
 
 /// The whole file. Open items keep their order in `todos`; the first open item is "next".
@@ -48,6 +127,9 @@ pub struct List {
     pub next_id: u64,
     #[serde(default)]
     pub todos: Vec<Todo>,
+    /// The board's columns, in order. Empty: the default three.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub statuses: Vec<Status>,
 }
 
 fn one() -> u64 {
@@ -60,6 +142,8 @@ pub enum Error {
     Empty,
     Io(String),
     Corrupt(String),
+    /// A status that does not exist, or a change to the statuses that is not allowed.
+    Status(String),
 }
 
 impl std::fmt::Display for Error {
@@ -67,7 +151,7 @@ impl std::fmt::Display for Error {
         match self {
             Error::NotFound(id) => write!(f, "no to-do with id {id}"),
             Error::Empty => write!(f, "the text is empty"),
-            Error::Io(e) => write!(f, "{e}"),
+            Error::Io(e) | Error::Status(e) => write!(f, "{e}"),
             Error::Corrupt(e) => write!(
                 f,
                 "todos.json is not valid ({e}); fix or move it and try again"
@@ -118,6 +202,9 @@ impl List {
             source,
             due: None,
             notified: None,
+            status: None,
+            note: None,
+            priority: 0,
         };
         if top {
             self.todos.insert(0, todo);
@@ -138,6 +225,7 @@ impl List {
         let t = self.find(id)?;
         t.done = done;
         t.done_at = done.then_some(at);
+        t.status = None;
         if done {
             t.doing = false;
         }
@@ -150,6 +238,7 @@ impl List {
         t.doing = doing;
         t.done = false;
         t.done_at = None;
+        t.status = None;
         Ok(())
     }
 
@@ -159,6 +248,206 @@ impl List {
             return Err(Error::Empty);
         }
         self.find(id)?.text = text;
+        Ok(())
+    }
+
+    /// Set the details (None or blank removes them). Line breaks are kept.
+    pub fn set_note(&mut self, id: u64, note: Option<&str>) -> Result<(), Error> {
+        let note = note
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(String::from);
+        self.find(id)?.note = note;
+        Ok(())
+    }
+
+    pub fn set_priority(&mut self, id: u64, priority: u8) -> Result<(), Error> {
+        self.find(id)?.priority = priority.min(4);
+        Ok(())
+    }
+
+    // MARK: statuses (the board's columns)
+
+    /// The columns, in order (the default three when none were set).
+    pub fn statuses(&self) -> Vec<Status> {
+        if self.statuses.is_empty() {
+            default_statuses()
+        } else {
+            self.statuses.clone()
+        }
+    }
+
+    /// The status a to-do is in: the one chosen for it, or else the first of its kind.
+    pub fn status_of(&self, t: &Todo) -> Status {
+        let all = self.statuses();
+        if let Some(s) = t
+            .status
+            .as_ref()
+            .and_then(|id| all.iter().find(|s| &s.id == id))
+            .filter(|s| (s.kind == Kind::Done) == t.done)
+        {
+            return s.clone();
+        }
+        let kind = if t.done {
+            Kind::Done
+        } else if t.doing {
+            Kind::Started
+        } else {
+            Kind::Todo
+        };
+        all.iter()
+            .find(|s| s.kind == kind)
+            .or_else(|| all.iter().find(|s| s.kind == Kind::Todo))
+            .cloned()
+            .unwrap_or_else(|| default_statuses().remove(0))
+    }
+
+    /// Find a status by id or by name (any case).
+    pub fn find_status(&self, key: &str) -> Result<Status, Error> {
+        let k = key.trim().to_lowercase();
+        self.statuses()
+            .into_iter()
+            .find(|s| s.id == key || s.name.to_lowercase() == k)
+            .ok_or_else(|| Error::Status(format!("no status '{key}' (see todobar status)")))
+    }
+
+    /// Put a to-do in a column. Moving into a Done status finishes it; out of one reopens it.
+    pub fn set_status(&mut self, id: u64, key: &str, at: u64) -> Result<Status, Error> {
+        let st = self.find_status(key)?;
+        let t = self.find(id)?;
+        let done = st.kind == Kind::Done;
+        if done != t.done {
+            t.done_at = done.then_some(at);
+        }
+        t.done = done;
+        t.doing = st.kind == Kind::Started;
+        t.status = Some(st.id.clone());
+        Ok(st)
+    }
+
+    /// Add a column (after the last one of the same kind) and return it.
+    pub fn add_status(&mut self, name: &str, kind: Kind) -> Result<Status, Error> {
+        let name = clean(name);
+        if name.is_empty() {
+            return Err(Error::Empty);
+        }
+        let mut all = self.statuses();
+        if all
+            .iter()
+            .any(|s| s.name.to_lowercase() == name.to_lowercase())
+        {
+            return Err(Error::Status(format!("there is already a status '{name}'")));
+        }
+        let id = (1..)
+            .map(|n| format!("s{n}"))
+            .find(|id| all.iter().all(|s| &s.id != id))
+            .unwrap_or_default();
+        let st = Status { id, name, kind };
+        let at = all
+            .iter()
+            .rposition(|s| s.kind == kind)
+            .map(|i| i + 1)
+            .unwrap_or(match kind {
+                Kind::Todo => 0,
+                _ => all.len(),
+            });
+        all.insert(at, st.clone());
+        self.statuses = all;
+        Ok(st)
+    }
+
+    pub fn rename_status(&mut self, key: &str, name: &str) -> Result<Status, Error> {
+        let name = clean(name);
+        if name.is_empty() {
+            return Err(Error::Empty);
+        }
+        let id = self.find_status(key)?.id;
+        let mut all = self.statuses();
+        let s = all.iter_mut().find(|s| s.id == id).expect("found above");
+        s.name = name;
+        let out = s.clone();
+        self.statuses = all;
+        Ok(out)
+    }
+
+    /// Remove a column. Its to-dos go to the first other column of the same kind (or To do).
+    /// There must always be at least one To do and one Done column.
+    pub fn remove_status(&mut self, key: &str) -> Result<Status, Error> {
+        let st = self.find_status(key)?;
+        let mut all = self.statuses();
+        if st.kind != Kind::Started && all.iter().filter(|s| s.kind == st.kind).count() == 1 {
+            return Err(Error::Status(format!(
+                "'{}' is the only {} status; add another first",
+                st.name,
+                if st.kind == Kind::Done {
+                    "done"
+                } else {
+                    "to-do"
+                }
+            )));
+        }
+        all.retain(|s| s.id != st.id);
+        self.statuses = all;
+        for t in self
+            .todos
+            .iter_mut()
+            .filter(|t| t.status.as_deref() == Some(&st.id))
+        {
+            t.status = None;
+            if st.kind == Kind::Started && !self.statuses.iter().any(|s| s.kind == Kind::Started) {
+                t.doing = false;
+            }
+        }
+        Ok(st)
+    }
+
+    /// Change what a column means. Its to-dos follow (a Done column finishes them).
+    /// There must always be at least one To do and one Done column.
+    pub fn set_status_kind(&mut self, key: &str, kind: Kind, at: u64) -> Result<Status, Error> {
+        let st = self.find_status(key)?;
+        let mut all = self.statuses();
+        if st.kind != kind
+            && st.kind != Kind::Started
+            && all.iter().filter(|s| s.kind == st.kind).count() == 1
+        {
+            return Err(Error::Status(format!(
+                "'{}' is the only {} status; add another first",
+                st.name,
+                if st.kind == Kind::Done {
+                    "done"
+                } else {
+                    "to-do"
+                }
+            )));
+        }
+        // the to-dos in it now, worked out before its meaning changes
+        let ids: Vec<u64> = self
+            .todos
+            .iter()
+            .filter(|t| self.status_of(t).id == st.id)
+            .map(|t| t.id)
+            .collect();
+        let s = all.iter_mut().find(|s| s.id == st.id).expect("found above");
+        s.kind = kind;
+        let out = s.clone();
+        self.statuses = all;
+        for id in ids {
+            self.set_status(id, &out.id, at)?;
+        }
+        Ok(out)
+    }
+
+    /// Move a column left (-1) or right (+1).
+    pub fn move_status(&mut self, key: &str, dir: i32) -> Result<(), Error> {
+        let id = self.find_status(key)?.id;
+        let mut all = self.statuses();
+        let i = all.iter().position(|s| s.id == id).expect("found above");
+        let j = i as i64 + dir as i64;
+        if j < 0 || j as usize >= all.len() {
+            return Ok(());
+        }
+        all.swap(i, j as usize);
+        self.statuses = all;
         Ok(())
     }
 
@@ -313,12 +602,12 @@ fn read(path: &Path) -> Result<List, Error> {
     match fs::read_to_string(path) {
         Ok(s) if s.trim().is_empty() => Ok(List {
             next_id: 1,
-            todos: vec![],
+            ..List::default()
         }),
         Ok(s) => serde_json::from_str(&s).map_err(|e| Error::Corrupt(e.to_string())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(List {
             next_id: 1,
-            todos: vec![],
+            ..List::default()
         }),
         Err(e) => Err(io(e)),
     }
@@ -342,6 +631,7 @@ mod tests {
         List {
             next_id: 1,
             todos: vec![],
+            statuses: vec![],
         }
     }
 
@@ -404,6 +694,72 @@ mod tests {
         assert!(l.todos[0].doing && !l.todos[0].done && l.todos[0].done_at.is_none());
         l.set_doing(1, false).unwrap();
         assert!(!l.todos[0].doing && !l.todos[0].done);
+    }
+
+    #[test]
+    fn statuses_default_and_derived() {
+        let mut l = list();
+        l.add("a", false, None, 0).unwrap();
+        assert_eq!(l.statuses().len(), 3);
+        assert_eq!(l.status_of(&l.todos[0]).id, "todo");
+        l.set_doing(1, true).unwrap();
+        assert_eq!(l.status_of(&l.todos[0]).id, "doing");
+        l.set_done(1, true, 5).unwrap();
+        assert_eq!(l.status_of(&l.todos[0]).id, "done");
+    }
+
+    #[test]
+    fn custom_statuses() {
+        let mut l = list();
+        l.add("a", false, None, 0).unwrap();
+        let review = l.add_status("Review", Kind::Started).unwrap();
+        let ids: Vec<_> = l.statuses().into_iter().map(|s| s.id).collect();
+        assert_eq!(ids, ["todo", "doing", &review.id, "done"]);
+        let st = l.set_status(1, "review", 7).unwrap();
+        assert_eq!(st.id, review.id);
+        assert!(l.todos[0].doing && !l.todos[0].done);
+        assert_eq!(l.status_of(&l.todos[0]).name, "Review");
+        l.set_status(1, "Done", 9).unwrap();
+        assert!(l.todos[0].done && l.todos[0].done_at == Some(9));
+        l.set_status(1, "Review", 10).unwrap();
+        l.rename_status("Review", "Check").unwrap();
+        assert_eq!(l.status_of(&l.todos[0]).name, "Check");
+        l.move_status("Check", -1).unwrap();
+        assert_eq!(l.statuses()[1].name, "Check");
+        l.remove_status("Check").unwrap();
+        assert_eq!(l.status_of(&l.todos[0]).id, "doing");
+        assert!(l.remove_status("todo").is_err() && l.remove_status("done").is_err());
+        assert!(l.add_status("Done", Kind::Done).is_err());
+        assert!(l.set_status(1, "nope", 0).is_err());
+        l.remove_status("doing").unwrap();
+        assert_eq!(l.status_of(&l.todos[0]).id, "todo");
+        let later = l.add_status("Later", Kind::Todo).unwrap();
+        l.set_status(1, &later.id, 0).unwrap();
+        l.set_status_kind(&later.id, Kind::Done, 3).unwrap();
+        assert!(l.todos[0].done && l.status_of(&l.todos[0]).id == later.id);
+        assert!(l.set_status_kind("todo", Kind::Done, 0).is_err());
+    }
+
+    #[test]
+    fn priorities() {
+        let mut l = list();
+        l.add("a", false, None, 0).unwrap();
+        assert_eq!(l.todos[0].priority, 0);
+        l.set_priority(1, parse_priority("緊急").unwrap()).unwrap();
+        assert_eq!(l.todos[0].priority, 1);
+        assert_eq!(parse_priority("low"), Some(4));
+        assert_eq!(parse_priority("nope"), None);
+        assert_eq!(priority_name(2), "high");
+    }
+
+    #[test]
+    fn notes() {
+        let mut l = list();
+        l.add("a", false, None, 0).unwrap();
+        l.set_note(1, Some("line 1\nline 2 ")).unwrap();
+        assert_eq!(l.todos[0].note.as_deref(), Some("line 1\nline 2"));
+        l.set_note(1, Some("  ")).unwrap();
+        assert_eq!(l.todos[0].note, None);
     }
 
     #[test]

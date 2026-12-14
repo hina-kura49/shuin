@@ -124,6 +124,22 @@ fn deadlines() {
     assert_eq!(json["todos"][1]["doing"], true);
     assert_eq!(e.out(&["stop", "2"]), "back to to-do: #2");
     assert_eq!(e.out(&["swap", "1", "2"]), "swapped #1 and #2");
+    assert_eq!(
+        e.out(&["status", "add", "Review"]),
+        "added the status Review (s1)"
+    );
+    assert_eq!(e.out(&["move", "1", "review"]), "moved #1 to Review");
+    assert!(e.out(&["json"]).contains(r#""status":"s1""#));
+    assert_eq!(
+        e.out(&["note", "1", "--", "line one"]),
+        "set the details of #1"
+    );
+    assert!(e.out(&["json"]).contains(r#""note":"line one""#));
+    assert!(!e.run(&["status", "rm", "done"]).status.success());
+    assert_eq!(
+        e.out(&["status", "rm", "Review"]),
+        "removed the status Review"
+    );
     assert!(e.out(&["list"]).starts_with("[ ] #2"));
     assert!(!e.run(&["swap", "1"]).status.success());
 }

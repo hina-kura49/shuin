@@ -1,8 +1,8 @@
-// The launcher window: an input at the top, a board below (To do · In progress · Done · Linear),
-// and a bar of keys at the bottom. Everything works from the keyboard: h/j/k/l move between cards,
-// H/L move the card to the next column, x or Enter finishes, d sets the deadline, e edits, t moves to
-// the top, Space grabs a card (then h/j/k/l carry it), ⌫ twice deletes, a adds ("@tomorrow 9:00" sets a
-// deadline), f finds, Tab switches input ↔ board, ⌘K or : opens the command palette, Esc closes.
+// The launcher window: a find input at the top, a board below (the columns of `todobar status`, then
+// Linear), and a bar of keys at the bottom. Everything works from the keyboard: h/j/k/l move between
+// cards, Space grabs a card (then h/j/k/l carry it), Enter opens it (title, details, deadline), x
+// finishes, d sets the deadline, n writes a new card in the column, t moves to the top, ⌫ twice
+// deletes, f finds, ⌘, edits the columns, ⌘K or : opens the command palette, Esc goes back / closes.
 import AppKit
 import SwiftUI
 
@@ -32,6 +32,20 @@ final class AppModel: ObservableObject {
     @Published var grab = Grab()
     /// The highlighted choice under the deadline editor (今日・明日・+3d・+1w・なし).
     @Published var dueChoice = 0
+    /// The highlighted choice of the priority picker (緊急・高・中・低・なし).
+    @Published var priorityChoice = 0
+    /// How the cards are ordered (s), and the picker for it.
+    @Published var sort = SortOrder(rawValue: UserDefaults.standard.string(forKey: SortOrder.key) ?? "") ?? .manual
+    @Published var sortOpen = false
+    @Published var sortIndex = 0
+    /// The to-do open in the detail view (Enter on a card).
+    @Published var detail: Int?
+    /// The column settings (⌘,).
+    @Published var settingsOpen = false
+    @Published var settingsIndex = 0
+    @Published var pendingStatusDelete: String?
+    /// The name being typed in the column settings is for a new column (else a rename).
+    @Published var addingStatus = false
     var grabbing: Bool { grab.active }
     /// After moving a card, keep it selected in its new column once the list comes back.
     private var follow: NavItem?
@@ -55,9 +69,13 @@ final class AppModel: ObservableObject {
         linear.filter { matchesQuery($0.identifier + " " + $0.title, newText) }
     }
 
+    var lanes: [Lane] { boardLanes(snapshot, linear: hasLinearKey) }
+
     var columns: [[NavItem]] {
-        boardColumns(visible, doneLimit: doneShownLimit, linear: hasLinearKey ? visibleLinear.map(\.identifier) : [])
+        boardColumns(visible, doneLimit: doneShownLimit, linear: hasLinearKey ? visibleLinear.map(\.identifier) : nil, sort: sort)
     }
+
+    func status(of t: Todo) -> BoardStatus { snapshot.status(of: t) }
 
     func todo(_ id: Int) -> Todo? { snapshot.todos.first { $0.id == id } }
 
@@ -139,6 +157,8 @@ final class AppModel: ObservableObject {
     func opened() {
         focus = .list
         paletteOpen = false
+        settingsOpen = false
+        detail = nil
         pendingDelete = nil
         lastError = nil
         if gridPosition(selection, in: columns) == nil { selection = gridMoved(nil, in: columns, dx: 0, dy: 0) }
@@ -147,21 +167,132 @@ final class AppModel: ObservableObject {
     func finish(_ id: Int) { follow = .done(id); change(["done", String(id)]) }
     func top(_ id: Int) { change(["top", String(id)]) }
 
-    /// H / L: move the selected card one column.
+    /// Carry the selected card one column left (-1) or right (+1).
     func moveCard(dir: Int) {
-        guard let (c, _) = gridPosition(selection, in: columns), let col = BoardColumn(rawValue: c) else { return }
         let id: Int
         switch selection {
         case .todo(let i), .done(let i): id = i
         default: return
         }
-        guard let args = moveCardCommand(from: col, dir: dir, id: id) else { return }
-        follow = args[0] == "done" ? .done(id) : .todo(id)
-        change(args)
+        let from: Int?
+        if let (c, _) = gridPosition(selection, in: columns) {
+            from = c
+        } else if let t = todo(id) {
+            from = lanes.firstIndex(of: .status(status(of: t)))   // the detail view (filtered out of the board)
+        } else {
+            from = nil
+        }
+        guard let from, let to = moveTarget(lanes: lanes, from: from, dir: dir) else { return }
+        follow = to.kind == .done ? .done(id) : .todo(id)
+        change(["move", String(id), to.id])
+    }
+
+    // MARK: detail (Enter on a card)
+
+    func openDetail(_ id: Int) {
+        detail = id
+        focus = .list
+    }
+
+    func startNote(_ id: Int) {
+        draft = todo(id)?.note ?? ""
+        focus = .editNote(id)
+    }
+
+    /// Saves the details (Esc or ⌘↵ in the editor, or closing the window).
+    func submitNote(_ id: Int) {
+        let text = draft
+        focus = .list
+        if text.trimmingCharacters(in: .whitespacesAndNewlines) == (todo(id)?.note ?? "") { return }
+        change(["note", String(id), "--", text])
+    }
+
+    /// Before the window hides: keep details being written.
+    func willHide() {
+        if case .editNote(let id) = focus { submitNote(id) }
+        focus = .list
+        grab.drop()
+    }
+
+    // MARK: column settings (⌘,)
+
+    func openSettings() {
+        paletteOpen = false
+        settingsOpen = true
+        settingsIndex = 0
+        pendingStatusDelete = nil
+        focus = .list
+    }
+
+    private var settingsStatus: BoardStatus? {
+        snapshot.statuses.indices.contains(settingsIndex) ? snapshot.statuses[settingsIndex] : nil
+    }
+
+    func submitStatusName() {
+        let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { focus = .list; return }
+        if addingStatus {
+            change(["status", "add", name, "--kind", "started"]) { ok in
+                if ok {
+                    self.focus = .list
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        if let i = self.snapshot.statuses.firstIndex(where: { $0.name == name }) { self.settingsIndex = i }
+                    }
+                }
+            }
+        } else if let st = settingsStatus {
+            change(["status", "rename", st.id, name]) { ok in if ok { self.focus = .list } }
+        }
+    }
+
+    /// j/k choose, J/K reorder, Enter renames, n adds, t changes the kind, ⌫ twice removes, Esc goes back.
+    private func settingsKey(_ e: NSEvent) -> Bool {
+        let all = snapshot.statuses
+        let c = e.characters ?? ""
+        if c != "\u{7f}" && e.keyCode != KeyCode.delete { pendingStatusDelete = nil }
+        switch (c, e.keyCode) {
+        case (_, KeyCode.down), ("j", _): settingsIndex = min(settingsIndex + 1, all.count - 1)
+        case (_, KeyCode.up), ("k", _): settingsIndex = max(settingsIndex - 1, 0)
+        case ("J", _), ("K", _):
+            guard let st = settingsStatus else { break }
+            let dir = c == "J" ? 1 : -1
+            let to = settingsIndex + dir
+            guard all.indices.contains(to) else { break }
+            change(["status", dir == 1 ? "right" : "left", st.id]) { ok in if ok { self.settingsIndex = to } }
+        case (_, KeyCode.enter), ("e", _):
+            guard let st = settingsStatus else { break }
+            addingStatus = false
+            draft = st.name
+            focus = .statusName
+        case ("n", _), ("a", _):
+            addingStatus = true
+            draft = ""
+            focus = .statusName
+        case ("t", _):
+            guard let st = settingsStatus else { break }
+            change(["status", "kind", st.id, st.kind.next.rawValue])
+        case (_, KeyCode.delete):
+            guard let st = settingsStatus else { break }
+            if pendingStatusDelete == st.id {
+                pendingStatusDelete = nil
+                change(["status", "rm", st.id]) { ok in
+                    if ok { self.settingsIndex = max(0, min(self.settingsIndex, self.snapshot.statuses.count - 2)) }
+                }
+            } else {
+                pendingStatusDelete = st.id
+            }
+        default: break
+        }
+        return true
     }
 
     /// Shift+J / Shift+K: move the grabbed card down / up in its column.
     func moveCardVertically(dir: Int) {
+        if sort != .manual {
+            lastError = tr("Sorted by “\(sort.title)”: press s and pick “As you arranged them” to move cards up and down.",
+                           "「\(sort.title)」で並べています。上下に動かすには s で「自分で並べた順」に。")
+            return
+        }
         guard let (id, other) = swapNeighbor(selection, in: columns, dir: dir) else { return }
         follow = .todo(id)
         change(["swap", String(id), String(other)])
@@ -173,6 +304,26 @@ final class AppModel: ObservableObject {
         draft = ""
         dueChoice = 0
         focus = .editDue(id)
+    }
+
+    func startPriority(_ id: Int) {
+        priorityChoice = priorityChoiceIndex(todo(id)?.priority ?? 0)
+        focus = .editPriority(id)
+    }
+
+    func setPriority(_ id: Int, _ value: Int) {
+        focus = .list
+        change(["priority", String(id), String(value)])
+    }
+
+    /// h / l pick, Enter sets, 1–4 set at once (0: none), Esc cancels.
+    private func priorityKey(_ e: NSEvent, _ id: Int) -> Bool {
+        let c = e.charactersIgnoringModifiers ?? ""
+        if c == "h" || e.keyCode == KeyCode.left { priorityChoice = max(priorityChoice - 1, 0) }
+        else if c == "l" || e.keyCode == KeyCode.right { priorityChoice = min(priorityChoice + 1, priorityPresets.count - 1) }
+        else if e.keyCode == KeyCode.enter || e.keyCode == KeyCode.space { setPriority(id, priorityPresets[priorityChoice].value) }
+        else if let n = Int(c), (0...4).contains(n) { setPriority(id, n) }
+        return true
     }
 
     func startEdit(_ id: Int) {
@@ -210,25 +361,29 @@ final class AppModel: ObservableObject {
         selection = gridMoved(nil, in: columns, dx: 0, dy: 0)
     }
 
-    /// n: write a new card in the column you are on.
-    func startNew() {
-        let col = gridPosition(selection, in: columns).flatMap { BoardColumn(rawValue: $0.0) }
+    /// n: write a new card in the column you are on (or in `lane`, from a column's +).
+    func startNew(in lane: Int? = nil) {
+        detail = nil
+        settingsOpen = false
+        let st = newCardStatus(lanes: lanes, at: lane ?? gridPosition(selection, in: columns)?.0)
         draft = ""
-        focus = .newCard(newCardColumn(col).rawValue)
+        focus = .newCard(lanes.firstIndex(of: .status(st)) ?? 0)
     }
 
-    /// Enter on a new card: add it ("text @deadline"); in In progress, start it too. Then select it.
+    /// Enter on a new card: add it ("text @deadline") in that column. Then select it.
     func submitNew(column: Int) {
         let (text, due) = splitDue(draft)
         guard !text.isEmpty else { focus = .list; return }
         var args = ["add"]
         if let due { args += ["--due", due] }
         args += ["--", text]
-        let start = column == BoardColumn.doing.rawValue
+        let st = lanes.indices.contains(column) ? lanes[column].status : nil
+        let firstTodo = snapshot.statuses.first { $0.kind == .todo }
+        let move = st.flatMap { $0 == firstTodo ? nil : $0.id }  // the first To do column is where add puts it
         DispatchQueue.global(qos: .userInitiated).async { [cliPath] in
             let r = runCLI(cliPath, args)
             let id = addedID(r.out)
-            if r.ok, start, let id { _ = runCLI(cliPath, ["start", String(id)]) }
+            if r.ok, let move, let id { _ = runCLI(cliPath, ["move", String(id), move]) }
             DispatchQueue.main.async {
                 self.lastError = r.ok ? nil : r.err.replacingOccurrences(of: "todobar: ", with: "")
                 if r.ok {
@@ -251,6 +406,38 @@ final class AppModel: ObservableObject {
         NSWorkspace.shared.open(u)
     }
 
+    // MARK: sort (s)
+
+    func openSort() {
+        sortIndex = SortOrder.allCases.firstIndex(of: sort) ?? 0
+        sortOpen = true
+    }
+
+    func setSort(_ o: SortOrder) {
+        sortOpen = false
+        lastError = nil
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { sort = o }
+        UserDefaults.standard.set(o.rawValue, forKey: SortOrder.key)
+    }
+
+    /// j/k move, Enter or a number picks, Esc (or s) closes.
+    private func sortKey(_ e: NSEvent) -> Bool {
+        let all = SortOrder.allCases
+        let c = e.charactersIgnoringModifiers ?? ""
+        switch e.keyCode {
+        case KeyCode.escape: sortOpen = false
+        case KeyCode.enter, KeyCode.space: setSort(all[sortIndex])
+        case KeyCode.down: sortIndex = min(sortIndex + 1, all.count - 1)
+        case KeyCode.up: sortIndex = max(sortIndex - 1, 0)
+        default:
+            if c == "j" { sortIndex = min(sortIndex + 1, all.count - 1) }
+            else if c == "k" { sortIndex = max(sortIndex - 1, 0) }
+            else if c == "s" { sortOpen = false }
+            else if let n = Int(c), n >= 1, n <= all.count { setSort(all[n - 1]) }
+        }
+        return true
+    }
+
     // MARK: command palette
 
     func openPalette() {
@@ -263,6 +450,7 @@ final class AppModel: ObservableObject {
         paletteOpen = false
         switch c {
         case .new: startNew()
+        case .columns: openSettings()
         case .refresh: refresh(); refreshLinear(force: true)
         default: runCommand(c)
         }
@@ -299,16 +487,32 @@ final class AppModel: ObservableObject {
     func handleKey(_ e: NSEvent, typing: Bool) -> Bool {
         let mods = e.modifierFlags.intersection([.command, .control, .option])
         if paletteOpen { return paletteKey(e) }
+        if sortOpen { return sortKey(e) }
         if mods == [.command] && e.charactersIgnoringModifiers == "k" {
             openPalette(); return true
+        }
+        if mods == [.command] && e.charactersIgnoringModifiers == "," {
+            if settingsOpen { settingsOpen = false } else { openSettings() }
+            return true
+        }
+        // ⌘↵ saves the details
+        if mods == [.command], e.keyCode == KeyCode.enter, case .editNote(let id) = focus {
+            submitNote(id); return true
         }
         if e.keyCode == KeyCode.escape {
             if grab.active {
                 grab.drop()
+            } else if case .editNote(let id) = focus {
+                submitNote(id)       // like Linear: the details are kept when you leave them
             } else if focus == .add && !newText.isEmpty {
                 newText = ""
             } else if focus != .list {
                 focus = .list
+            } else if settingsOpen {
+                settingsOpen = false
+            } else if detail != nil {
+                detail = nil
+                pendingDelete = nil
             } else if pendingDelete != nil {
                 pendingDelete = nil
             } else if !newText.isEmpty {
@@ -325,7 +529,8 @@ final class AppModel: ObservableObject {
             if c == "h" || e.keyCode == KeyCode.left { dueChoice = duePresetMoved(dueChoice, by: -1); return true }
             if c == "l" || e.keyCode == KeyCode.right { dueChoice = duePresetMoved(dueChoice, by: 1); return true }
         }
-        if e.keyCode == KeyCode.tab && mods.isEmpty {
+        if case .editPriority(let id) = focus, mods.isEmpty { return priorityKey(e, id) }
+        if e.keyCode == KeyCode.tab && mods.isEmpty && !settingsOpen && detail == nil {
             focus = focus.tabbed(back: e.modifierFlags.contains(.shift))
             return true
         }
@@ -342,6 +547,8 @@ final class AppModel: ObservableObject {
         if focus != .list { return false }
         guard mods.isEmpty else { return false }
         if typing { NSApp.keyWindow?.makeFirstResponder(nil) }  // a stray focused field must not eat h/j/k/l
+        if settingsOpen { return settingsKey(e) }
+        if let id = detail { return detailKey(e, id) }
         if e.keyCode == KeyCode.space {
             if !e.isARepeat {
                 let canGrab: Bool
@@ -385,15 +592,20 @@ final class AppModel: ObservableObject {
             case .done(let id): follow = .todo(id); change(["undo", String(id)])
             default: break
             }
-        case .activate:  // Enter: edit the card (open a Linear issue)
+        case .activate:  // Enter: open the card (a Linear issue opens in the browser)
             switch selection {
-            case .todo(let id): startEdit(id)
-            case .done(let id): follow = .todo(id); change(["undo", String(id)])
+            case .todo(let id), .done(let id): openDetail(id)
             case .linear(let ident): open(ident)
             case nil: selection = gridMoved(nil, in: cols, dx: 0, dy: 0)
             }
         case .dueDate: if case .todo(let id) = selection { startDue(id) }
-        case .edit: if case .todo(let id) = selection { startEdit(id) }
+        case .priority: if case .todo(let id) = selection { startPriority(id) }
+        case .sort: openSort()
+        case .edit:
+            switch selection {
+            case .todo(let id), .done(let id): startEdit(id)
+            default: break
+            }
         case .top: if case .todo(let id) = selection { top(id) }
         case .delete:
             let id: Int
@@ -410,24 +622,55 @@ final class AppModel: ObservableObject {
         }
         return true
     }
+
+    /// In the detail view: e / Enter edit the title, i the details, d the deadline, x finishes,
+    /// H / L (or Space + h / l) carry it to the next column, ⌫ twice deletes, Esc goes back.
+    private func detailKey(_ e: NSEvent, _ id: Int) -> Bool {
+        let c = e.characters ?? ""
+        if e.keyCode != KeyCode.delete { pendingDelete = nil }
+        switch (c, e.keyCode) {
+        case (_, KeyCode.enter), ("e", _): startEdit(id)
+        case ("i", _), ("o", _), ("a", _): startNote(id)
+        case ("d", _): startDue(id)
+        case ("p", _): startPriority(id)
+        case ("x", _):
+            if todo(id)?.done == true { change(["undo", String(id)]) } else { change(["done", String(id)]) }
+        case ("H", _), ("h", _): moveCard(dir: -1)
+        case ("L", _), ("l", _): moveCard(dir: 1)
+        case (_, KeyCode.delete):
+            if pendingDelete == id {
+                pendingDelete = nil
+                detail = nil
+                change(["rm", String(id)])
+            } else {
+                pendingDelete = id
+            }
+        default: break
+        }
+        return true
+    }
 }
 
 // MARK: - Look
-// Monochrome restraint: black at 90 %, hairlines, greys, and red (#E5484D) as the one concept colour,
-// only where something needs you: overdue, the selected card, a grabbed card's glow, done.
+// Black at 90 %, hairlines and greys; red (#E5484D) is the concept colour, used where something needs
+// you: the selected card, overdue, done, a grabbed card's glow. Each column sits on a faint lane, as in
+// Linear; "started" columns take amber so the board reads at a glance.
 
 enum Look {
     static let width: CGFloat = 1040   // a board needs room: four columns
-    static let height: CGFloat = 620
+    static let height: CGFloat = 760
     static let radius: CGFloat = 12
     static let cardRadius: CGFloat = 8
     /// The concept colour: red, used sparingly.
     static let accent = Color(red: 0xE5 / 255, green: 0x48 / 255, blue: 0x4D / 255)
+    static let started = Color(red: 0xF2 / 255, green: 0xBE / 255, blue: 0x4A / 255)
     /// Pure black at 90 %, so what is behind shows through just a little. Always dark.
     static let surface = Color.black.opacity(0.9)
-    static let card = Color(white: 0.085)
+    static let lane = Color.white.opacity(0.028)
+    static let card = Color(white: 0.105)
     static let hairline = Color.primary.opacity(0.08)
     static let faint = Color.secondary.opacity(0.75)
+    static let minColumn: CGFloat = 230
 }
 
 struct PanelView: View {
@@ -439,11 +682,20 @@ struct PanelView: View {
         VStack(spacing: 0) {
             input
             Rectangle().fill(Look.hairline).frame(height: 1)
-            if model.paletteOpen {
-                palette.frame(maxHeight: .infinity, alignment: .top)
-            } else {
-                board
+            Group {
+                if model.paletteOpen {
+                    palette.frame(maxHeight: .infinity, alignment: .top)
+                } else if model.sortOpen {
+                    sortPicker.frame(maxHeight: .infinity, alignment: .top)
+                } else if model.settingsOpen {
+                    ColumnSettings(model: model, field: $field)
+                } else if let id = model.detail, let t = model.todo(id) {
+                    DetailView(todo: t, model: model, field: $field)
+                } else {
+                    board
+                }
             }
+            .frame(maxHeight: .infinity)
             Rectangle().fill(Look.hairline).frame(height: 1)
             footer
         }
@@ -486,68 +738,95 @@ struct PanelView: View {
         .padding(.horizontal, 20)
         .frame(height: 54)
         .contentShape(Rectangle())
-        .onTapGesture { model.finding = true; model.focus = .add }
+        .onTapGesture { model.detail = nil; model.settingsOpen = false; model.finding = true; model.focus = .add }
     }
 
     // MARK: board
 
     private var board: some View {
         let cols = model.columns
-        let shown: [BoardColumn] = model.hasLinearKey ? BoardColumn.allCases : [.todo, .doing, .done]
+        let lanes = model.lanes
         return VStack(alignment: .leading, spacing: 0) {
             if model.failed {
                 note(tr("Could not read the list: ", "一覧を読めませんでした: ") + model.cliPath, color: .red)
             }
             if let e = model.lastError { note(e, color: .red) }
-            HStack(alignment: .top, spacing: 4) {
-                ForEach(shown, id: \.self) { c in
-                    column(c, cols[c.rawValue])
+            GeometryReader { geo in
+                let w = max(Look.minColumn, (geo.size.width - 16 - CGFloat(lanes.count - 1) * 8) / CGFloat(max(lanes.count, 1)))
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 8) {
+                            ForEach(Array(lanes.enumerated()), id: \.offset) { i, lane in
+                                column(i, lane, cols.indices.contains(i) ? cols[i] : [])
+                                    .frame(width: w, height: geo.size.height - 10)
+                                    .id("lane-\(i)")
+                            }
+                        }
+                        .padding(.horizontal, 8).padding(.top, 10)
+                    }
+                    .onChange(of: model.selection) { sel in
+                        if let (c, _) = gridPosition(sel, in: model.columns) { withAnimation { proxy.scrollTo("lane-\(c)") } }
+                    }
                 }
             }
-            .padding(.horizontal, 6).padding(.top, 12)
         }
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
-    private func column(_ c: BoardColumn, _ items: [NavItem]) -> some View {
+    private func column(_ i: Int, _ lane: Lane, _ items: [NavItem]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                statusIcon(c)
-                Text(c.title).font(.system(size: 12.5, weight: .medium))
+                StatusIcon(kind: lane.status?.kind)
+                Text(lane.status?.title ?? "Linear").font(.system(size: 12.5, weight: .medium)).lineLimit(1)
                 Text("\(items.count)").font(.system(size: 12)).foregroundColor(Look.faint)
                 Spacer()
-                if c == .linear && model.linearLoading { ProgressView().controlSize(.mini) }
+                if lane == .linear && model.linearLoading { ProgressView().controlSize(.mini) }
+                if let s = lane.status, s.kind != .done {
+                    Button { model.startNew(in: i) } label: {
+                        Image(systemName: "plus").font(.system(size: 11, weight: .medium)).foregroundColor(Look.faint)
+                    }
+                    .buttonStyle(.plain)
+                    .help(tr("New card here (n)", "ここに新しく（n）"))
+                }
             }
-            .padding(.horizontal, 12).padding(.bottom, 6)
+            .padding(.horizontal, 12).frame(height: 36)
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 8) {
-                        if c == .linear, let e = model.linearError { note(e.message) }
-                        if items.isEmpty { emptyNote(c) }
+                        if lane == .linear, let e = model.linearError { note(e.message) }
+                        if items.isEmpty && model.focus != .newCard(i) { emptyNote(lane) }
                         ForEach(items, id: \.self) { item in card(item).id(item) }
-                        if model.focus == .newCard(c.rawValue) { newCard(c).id("new") }
+                        if model.focus == .newCard(i) { newCard(i).id("new") }
                     }
-                    .padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 16)  // room for a lifted card
+                    .padding(.horizontal, 8).padding(.top, 2).padding(.bottom, 16)  // room for a lifted card
                 }
                 .onChange(of: model.selection) { sel in
-                    if let sel, items.contains(sel) { proxy.scrollTo(sel) }
+                    if let sel, items.contains(sel) { withAnimation(.easeOut(duration: 0.18)) { proxy.scrollTo(sel) } }
+                }
+                // the cards moved (a grabbed card carried down, a new sort): keep the selected one in view
+                .onChange(of: items) { now in
+                    if let sel = model.selection, now.contains(sel) {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                            withAnimation(.easeOut(duration: 0.18)) { proxy.scrollTo(sel) }
+                        }
+                    }
                 }
                 .onChange(of: model.focus) { f in
-                    if f == .newCard(c.rawValue) { withAnimation { proxy.scrollTo("new") } }
+                    if f == .newCard(i) { withAnimation { proxy.scrollTo("new") } }
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Look.lane))
     }
 
     /// The card being written after n. Enter adds it, Esc cancels; "@tomorrow 9:00" sets a deadline.
-    private func newCard(_ c: BoardColumn) -> some View {
+    private func newCard(_ i: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(tr("New", "新しく")).font(.system(size: 11, design: .monospaced)).foregroundColor(Look.accent)
             TextField(tr("What to do  @tomorrow 9:00", "やること　@明日 9時 で期限"), text: $model.draft, axis: .vertical)
-                .textFieldStyle(.plain).font(.system(size: 13.5)).lineLimit(1...4)
-                .focused($field, equals: .newCard(c.rawValue))
-                .onSubmit { model.submitNew(column: c.rawValue) }
+                .textFieldStyle(.plain).font(.system(size: 13.5, weight: .medium)).lineLimit(1...4)
+                .focused($field, equals: .newCard(i))
+                .onSubmit { model.submitNew(column: i) }
             if let due = splitDue(model.draft).due {
                 Text(due).font(.system(size: 11.5)).foregroundColor(Look.accent)
             }
@@ -569,34 +848,14 @@ struct PanelView: View {
         }
     }
 
-    /// Linear-like status marks, drawn in greys; only "done" takes the accent.
-    @ViewBuilder private func statusIcon(_ c: BoardColumn) -> some View {
-        switch c {
-        case .todo: Circle().strokeBorder(Look.faint, lineWidth: 1.4).frame(width: 13, height: 13)
-        case .doing:
-            ZStack {
-                Circle().strokeBorder(Color.primary.opacity(0.7), lineWidth: 1.4)
-                HalfCircle().fill(Color.primary.opacity(0.7)).padding(3)
-            }
-            .frame(width: 13, height: 13)
-        case .done:
-            ZStack {
-                Circle().fill(Look.accent)
-                Image(systemName: "checkmark").font(.system(size: 7, weight: .bold)).foregroundColor(.white)
-            }
-            .frame(width: 13, height: 13)
-        case .linear: Image(systemName: "square.stack").font(.system(size: 11)).foregroundColor(Look.faint)
-        }
-    }
-
-    private func emptyNote(_ c: BoardColumn) -> some View {
+    private func emptyNote(_ lane: Lane) -> some View {
         let s: String
-        switch c {
-        case .todo: s = model.newText.isEmpty ? tr("Nothing to do. n makes one.", "やることはありません。n で作れます。")
+        switch lane.status?.kind {
+        case .todo: s = model.newText.isEmpty ? tr("Nothing here. n makes one.", "ありません。n で作れます。")
                                               : tr("No match.", "見つかりません。")
-        case .doing: s = tr("n makes one here; Space + l carries one here.", "n で作る・space + l で運べます。")
+        case .started: s = tr("n makes one; Space + l carries one here.", "n で作る・space + l で運べます。")
         case .done: s = tr("Nothing yet.", "まだありません。")
-        case .linear: s = tr("No open issues.", "担当の課題はありません。")
+        case nil: s = tr("No open issues.", "担当の課題はありません。")
         }
         return Text(s).font(.system(size: 12)).foregroundColor(Look.faint)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -607,6 +866,34 @@ struct PanelView: View {
     private func note(_ s: String, color: Color = Look.faint) -> some View {
         Text(s).font(.system(size: 12.5)).foregroundColor(color)
             .padding(.horizontal, 6).padding(.vertical, 6)
+    }
+
+    // MARK: sort picker (s)
+
+    private var sortPicker: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(tr("Sort the cards by", "どの順に並べますか")).font(.system(size: 18, weight: .semibold))
+                .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 12)
+            ForEach(Array(SortOrder.allCases.enumerated()), id: \.offset) { i, o in
+                let on = i == model.sortIndex
+                HStack(spacing: 12) {
+                    Text("\(i + 1)").font(.system(size: 11.5).monospacedDigit()).foregroundColor(Look.faint).frame(width: 16)
+                    Text(o.title).font(.system(size: 14))
+                    Spacer()
+                    if o == model.sort { Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundColor(Look.accent) }
+                }
+                .padding(.horizontal, 10).frame(height: 38)
+                .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color.primary.opacity(0.07) : .clear))
+                .overlay(alignment: .leading) {
+                    if on { Capsule().fill(Look.accent).frame(width: 2.5).padding(.vertical, 10) }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { model.setSort(o) }
+                .padding(.horizontal, 10)
+            }
+            Text(tr("Done columns always show the most recently finished first.", "終えたものの列は、いつも終えたのが新しい順です。"))
+                .font(.system(size: 12)).foregroundColor(Look.faint).padding(.horizontal, 20).padding(.top, 10)
+        }
     }
 
     // MARK: palette
@@ -657,6 +944,7 @@ struct PanelView: View {
         let s = model.snapshot
         return HStack(spacing: 0) {
             Text(tr("\(s.open.count) open", "残り \(s.open.count)")).foregroundColor(Look.faint)
+            if model.sort != .manual { Text(" · " + model.sort.title).foregroundColor(Look.faint) }
             if s.overdue > 0 {
                 Text(" · ").foregroundColor(Look.faint)
                 Text(tr("\(s.overdue) overdue", "期限切れ \(s.overdue)")).fontWeight(.semibold).foregroundColor(Look.accent)
@@ -667,19 +955,31 @@ struct PanelView: View {
     /// Only the few keys that matter for where you are.
     private var hints: [(String, String)] {
         if model.paletteOpen { return [("↵", tr("Run", "実行")), ("esc", tr("Back", "戻る"))] }
+        if model.sortOpen { return [("j k", tr("Choose", "選ぶ")), ("↵", tr("Sort", "並べる")), ("esc", tr("Back", "戻る"))] }
         if model.grabbing {
             return [("hjkl", tr("Move the card", "カードを動かす")), ("space", tr("Drop", "置く"))]
         }
         if case .newCard = model.focus { return [("↵", tr("Add", "作る")), ("@", tr("Deadline", "期限")), ("esc", tr("Cancel", "やめる"))] }
         if case .editText = model.focus { return [("↵", tr("Save", "保存")), ("esc", tr("Cancel", "やめる"))] }
+        if case .editNote = model.focus { return [("esc", tr("Save", "保存して戻る")), ("⌘↵", tr("Save", "保存"))] }
         if case .editDue = model.focus { return [("h l", tr("Pick", "選ぶ")), ("↵", tr("Set", "決める")), ("esc", tr("Cancel", "やめる"))] }
+        if case .editPriority = model.focus { return [("h l", tr("Pick", "選ぶ")), ("1-4", tr("Set", "すぐ決める")), ("↵", tr("Set", "決める")), ("esc", tr("Cancel", "やめる"))] }
+        if model.focus == .statusName { return [("↵", tr("Save", "保存")), ("esc", tr("Cancel", "やめる"))] }
         if model.focus == .add { return [("↵", tr("To the board", "ボードへ")), ("esc", tr("Clear", "やめる"))] }
+        if model.settingsOpen {
+            return [("j k", tr("Choose", "選ぶ")), ("n", tr("Add", "足す")), ("↵", tr("Rename", "名前")), ("t", tr("Kind", "種類")),
+                    ("J K", tr("Reorder", "並べ替え")), ("⌫⌫", tr("Remove", "消す")), ("esc", tr("Back", "戻る"))]
+        }
+        if model.detail != nil {
+            return [("e", tr("Title", "題")), ("i", tr("Details", "説明")), ("d", tr("Due", "期限")), ("p", tr("Priority", "緊急度")), ("H L", tr("Column", "列")),
+                    ("x", tr("Done", "完了")), ("esc", tr("Back", "戻る"))]
+        }
         switch model.selection {
-        case .todo: return [("hjkl", tr("Move", "移動")), ("↵", tr("Edit", "書き直す")), ("space", tr("Grab", "つかむ")),
-                            ("x", tr("Done", "完了")), ("d", tr("Due", "期限")), ("n", tr("New", "新しく")), ("f", tr("Find", "探す"))]
-        case .done: return [("hjkl", tr("Move", "移動")), ("x", tr("Undo", "戻す")), ("⌘K", tr("Commands", "コマンド"))]
+        case .todo: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("space", tr("Grab", "つかむ")),
+                            ("x", tr("Done", "完了")), ("d", tr("Due", "期限")), ("p", tr("Priority", "緊急度")), ("s", tr("Sort", "並び替え")), ("n", tr("New", "新しく"))]
+        case .done: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("x", tr("Undo", "戻す")), ("⌘K", tr("Commands", "コマンド"))]
         case .linear: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("⌘K", tr("Commands", "コマンド"))]
-        case nil: return [("n", tr("New", "新しく")), ("f", tr("Find", "探す")), ("⌘K", tr("Commands", "コマンド"))]
+        case nil: return [("n", tr("New", "新しく")), ("f", tr("Find", "探す")), ("⌘,", tr("Columns", "列")), ("⌘K", tr("Commands", "コマンド"))]
         }
     }
 }
@@ -696,6 +996,32 @@ struct HalfCircle: Shape {
     }
 }
 
+/// Linear-like status marks: an open circle (not started), a half-filled amber one (started), a red
+/// check (done). nil: the Linear column.
+struct StatusIcon: View {
+    let kind: StatusKind?
+    var size: CGFloat = 13
+
+    var body: some View {
+        switch kind {
+        case .todo: Circle().strokeBorder(Look.faint, lineWidth: 1.4).frame(width: size, height: size)
+        case .started:
+            ZStack {
+                Circle().strokeBorder(Look.started, lineWidth: 1.4)
+                HalfCircle().fill(Look.started).padding(size * 0.23)
+            }
+            .frame(width: size, height: size)
+        case .done:
+            ZStack {
+                Circle().fill(Look.accent)
+                Image(systemName: "checkmark").font(.system(size: size * 0.55, weight: .bold)).foregroundColor(.white)
+            }
+            .frame(width: size, height: size)
+        case nil: Image(systemName: "square.stack").font(.system(size: size * 0.85)).foregroundColor(Look.faint)
+        }
+    }
+}
+
 func keycap(_ k: String) -> some View {
     Text(k)
         .font(.system(size: 10.5, weight: .medium))
@@ -708,6 +1034,34 @@ func dueText(_ due: Due) -> String {
     due.label(today: Calendar.current.dateComponents([.year, .month, .day], from: Date()))
 }
 
+/// "12/14" (this year) or "2025/12/14".
+func createdText(_ unix: Int) -> String {
+    let d = Date(timeIntervalSince1970: TimeInterval(unix))
+    let cal = Calendar.current
+    let c = cal.dateComponents([.year, .month, .day], from: d)
+    let thisYear = cal.component(.year, from: Date())
+    return c.year == thisYear ? "\(c.month ?? 0)/\(c.day ?? 0)" : "\(c.year ?? 0)/\(c.month ?? 0)/\(c.day ?? 0)"
+}
+
+/// A small outlined label under a card's title (deadline, details, who added it).
+struct Chip: View {
+    let icon: String?
+    let text: String
+    var color: Color = Look.faint
+    var border: Color = Look.hairline
+    var bold = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let icon { Image(systemName: icon).font(.system(size: 9.5)) }
+            if !text.isEmpty { Text(text).font(.system(size: 11, weight: bold ? .semibold : .regular).monospacedDigit()) }
+        }
+        .foregroundColor(color)
+        .padding(.horizontal, 6).frame(height: 20)
+        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(border, lineWidth: 1))
+    }
+}
+
 /// The card look: a raised surface, a hairline border, the accent border when selected.
 struct CardBackground: ViewModifier {
     let selected: Bool
@@ -715,11 +1069,20 @@ struct CardBackground: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .padding(12)
+            .padding(.horizontal, 12).padding(.vertical, 11)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Look.cardRadius).fill(Look.card))
+            // depth: lighter at the top, a lit top edge, a soft shadow beneath
+            .background(
+                RoundedRectangle(cornerRadius: Look.cardRadius)
+                    .fill(LinearGradient(colors: [Color(white: hover ? 0.145 : 0.125), Look.card], startPoint: .top, endPoint: .bottom))
+                    .shadow(color: .black.opacity(0.55), radius: 1, y: 1)
+                    .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
+            )
             .overlay(RoundedRectangle(cornerRadius: Look.cardRadius)
-                .strokeBorder(selected ? Look.accent : Color.primary.opacity(hover ? 0.16 : 0.08), lineWidth: selected ? 1.5 : 1))
+                .strokeBorder(selected ? AnyShapeStyle(Look.accent)
+                                       : AnyShapeStyle(LinearGradient(colors: [Color.white.opacity(hover ? 0.16 : 0.11), Color.white.opacity(0.03)],
+                                                                      startPoint: .top, endPoint: .bottom)),
+                              lineWidth: selected ? 1.5 : 1))
             .contentShape(Rectangle())
     }
 }
@@ -748,40 +1111,54 @@ struct TodoCard: View {
     private var editingText: Bool { model.focus == .editText(todo.id) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .top, spacing: 8) {
                 Text("#\(todo.id)").font(.system(size: 11, design: .monospaced)).foregroundColor(Look.faint)
                 Spacer()
                 if let src = todo.source { Text(src).font(.system(size: 11)).foregroundColor(Look.faint) }
             }
-            if editingText {
-                TextField("", text: $model.draft, axis: .vertical)
-                    .textFieldStyle(.plain).font(.system(size: 13.5)).lineLimit(1...4)
-                    .focused(field, equals: .editText(todo.id))
-                    .onSubmit { model.submitEdit(todo.id) }
-            } else {
-                Text(todo.text).font(.system(size: 13.5))
-                    .strikethrough(todo.done, color: Look.faint)
-                    .foregroundColor(todo.done ? Look.faint : .primary)
-                    .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                StatusIcon(kind: model.status(of: todo).kind, size: 12).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1.5 }
+                if editingText {
+                    TextField("", text: $model.draft, axis: .vertical)
+                        .textFieldStyle(.plain).font(.system(size: 13.5, weight: .medium)).lineLimit(1...4)
+                        .focused(field, equals: .editText(todo.id))
+                        .onSubmit { model.submitEdit(todo.id) }
+                } else {
+                    Text(todo.text).font(.system(size: 13.5, weight: .medium))
+                        .strikethrough(todo.done, color: Look.faint)
+                        .foregroundColor(todo.done ? Look.faint : .primary)
+                        .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let n = todo.note, !todo.done {
+                Text(n).font(.system(size: 12)).foregroundColor(Look.faint).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true).padding(.leading, 19)
             }
             if editingDue {
-                dueEditor
-            } else if let due = todo.due, !todo.done {
-                HStack(spacing: 4) {
-                    Image(systemName: "calendar").font(.system(size: 10))
-                    Text(dueText(due)).font(.system(size: 11.5, weight: todo.dueState == .overdue ? .semibold : .regular).monospacedDigit())
+                DueEditor(todo: todo, model: model, field: field)
+            } else if model.focus == .editPriority(todo.id) {
+                PriorityPicker(model: model)
+            } else if (todo.due != nil && !todo.done) || todo.note != nil || todo.priority != 0 {
+                HStack(spacing: 6) {
+                    if todo.priority != 0 { PriorityChip(priority: todo.priority) }
+                    if let due = todo.due, !todo.done {
+                        Chip(icon: "calendar", text: dueText(due),
+                             color: todo.dueState == .overdue ? Look.accent : todo.dueState == .today ? .primary : Look.faint,
+                             border: todo.dueState == .overdue ? Look.accent.opacity(0.6) : Look.hairline,
+                             bold: todo.dueState == .overdue)
+                    }
+                    if todo.note != nil { Chip(icon: "text.alignleft", text: "") }
                 }
-                .foregroundColor(dueColor)
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(todo.dueState == .overdue ? Look.accent.opacity(0.6) : Look.hairline, lineWidth: 1))
+            }
+            if let c = todo.created {
+                Text(tr("Created \(createdText(c))", "作成 \(createdText(c))")).font(.system(size: 11)).foregroundColor(Look.faint.opacity(0.8))
             }
             if model.pendingDelete == todo.id {
                 Text(tr("⌫ again to delete", "もう一度 ⌫ で消す")).font(.system(size: 11.5)).foregroundColor(Look.accent)
             }
         }
         .modifier(CardBackground(selected: selected, hover: hover))
-        // grabbed: lifted off the board
         // grabbed: it floats — a little larger, a little higher, a faint red glow beneath
         .scaleEffect(grabbed ? 1.02 : 1)
         .offset(y: grabbed ? -3 : 0)
@@ -789,28 +1166,94 @@ struct TodoCard: View {
         .zIndex(grabbed ? 1 : 0)
         .animation(.spring(response: 0.22, dampingFraction: 0.7), value: grabbed)
         .onHover { hover = $0 }
-        .onTapGesture(count: 2) { if !todo.done { model.startEdit(todo.id) } }
+        .onTapGesture(count: 2) { model.selection = item; model.openDetail(todo.id) }
         .onTapGesture { model.selection = item }
         .contextMenu {
+            Button(tr("Open  ↵", "開く  ↵")) { model.selection = item; model.openDetail(todo.id) }
             if !todo.done {
                 Button(tr("Set Deadline…  d", "期限…  d")) { model.startDue(todo.id) }
-                Button(tr("Edit  e", "書き直す  e")) { model.startEdit(todo.id) }
                 Button(tr("Finish  x", "完了  x")) { model.finish(todo.id) }
             }
             Button(tr("Delete", "消す")) { model.change(["rm", String(todo.id)]) }
         }
     }
+}
 
-    private var dueColor: Color {
-        switch todo.dueState {
-        case .overdue: return Look.accent
-        case .today: return .primary
-        default: return Look.faint
+/// Linear's priority marks: a red square with "!" for urgent, three bars filled 3 / 2 / 1 for high /
+/// medium / low, a dashed line for none.
+struct PriorityIcon: View {
+    let priority: Int
+    var size: CGFloat = 12
+
+    var body: some View {
+        if priority == 1 {
+            ZStack {
+                RoundedRectangle(cornerRadius: 3).fill(Look.accent)
+                Text("!").font(.system(size: size * 0.75, weight: .heavy)).foregroundColor(.white)
+            }
+            .frame(width: size, height: size)
+        } else if priority == 0 {
+            HStack(spacing: 1.5) {
+                ForEach(0..<3, id: \.self) { _ in Capsule().fill(Look.faint.opacity(0.6)).frame(width: 2.5, height: 1.5) }
+            }
+            .frame(width: size, height: size)
+        } else {
+            let filled = 5 - priority   // high 3, medium 2, low 1
+            HStack(alignment: .bottom, spacing: 1.5) {
+                ForEach(0..<3, id: \.self) { i in
+                    RoundedRectangle(cornerRadius: 0.8)
+                        .fill(i < filled ? Color.primary.opacity(0.85) : Color.primary.opacity(0.22))
+                        .frame(width: 2.6, height: size * (0.42 + 0.29 * CGFloat(i)))
+                }
+            }
+            .frame(width: size, height: size, alignment: .bottom)
         }
     }
+}
 
-    /// Lives in the card, so it stays open until Enter, Esc or a choice.
-    private var dueEditor: some View {
+struct PriorityChip: View {
+    let priority: Int
+
+    var body: some View {
+        PriorityIcon(priority: priority, size: 11)
+            .padding(.horizontal, 5).frame(height: 20)
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(priority == 1 ? Look.accent.opacity(0.6) : Look.hairline, lineWidth: 1))
+            .help(priorityName(priority))
+    }
+}
+
+/// p: 緊急・高・中・低・なし, picked with h / l and Enter (or 1–4, 0).
+struct PriorityPicker: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(Array(priorityPresets.enumerated()), id: \.offset) { i, p in
+                let on = model.priorityChoice == i
+                HStack(spacing: 5) {
+                    PriorityIcon(priority: p.value, size: 10)
+                    Text(p.label).font(.system(size: 11.5, weight: on ? .semibold : .regular)).lineLimit(1).fixedSize()
+                }
+                .foregroundColor(on ? .white : .primary)
+                .padding(.horizontal, 6).frame(height: 22)
+                .fixedSize()
+                .background(RoundedRectangle(cornerRadius: 5).fill(on ? Look.accent : Color.primary.opacity(0.05)))
+                .animation(.easeOut(duration: 0.12), value: on)
+                .onTapGesture {
+                    if case .editPriority(let id) = model.focus { model.setPriority(id, p.value) }
+                }
+            }
+        }
+    }
+}
+
+/// The deadline editor: h / l pick 今日・明日・+3d・+1w・なし while nothing is typed; or type a date.
+struct DueEditor: View {
+    let todo: Todo
+    @ObservedObject var model: AppModel
+    var field: FocusState<Focus?>.Binding
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             TextField(todo.dueKey.map { k in
                           let now = k.replacingOccurrences(of: "T", with: " ")
@@ -839,6 +1282,184 @@ struct TodoCard: View {
     }
 }
 
+/// One to-do, opened with Enter: the title and the details on the left, its properties on the right.
+struct DetailView: View {
+    let todo: Todo
+    @ObservedObject var model: AppModel
+    var field: FocusState<Focus?>.Binding
+
+    private var editingText: Bool { model.focus == .editText(todo.id) }
+    private var editingNote: Bool { model.focus == .editNote(todo.id) }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 6) {
+                        Text(tr("Board", "ボード")).foregroundColor(Look.faint)
+                        Image(systemName: "chevron.right").font(.system(size: 9)).foregroundColor(Look.faint)
+                        Text("#\(todo.id)").foregroundColor(Look.faint).font(.system(size: 12, design: .monospaced))
+                    }
+                    .font(.system(size: 12))
+                    if editingText {
+                        TextField("", text: $model.draft, axis: .vertical)
+                            .textFieldStyle(.plain).font(.system(size: 22, weight: .semibold)).lineLimit(1...4)
+                            .focused(field, equals: .editText(todo.id))
+                            .onSubmit { model.submitEdit(todo.id) }
+                    } else {
+                        Text(todo.text).font(.system(size: 22, weight: .semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .onTapGesture { model.startEdit(todo.id) }
+                    }
+                    if editingNote {
+                        TextEditor(text: $model.draft)
+                            .font(.system(size: 14))
+                            .scrollContentBackground(.hidden)
+                            .focused(field, equals: .editNote(todo.id))
+                            .frame(minHeight: 240)
+                            .padding(8)
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Look.accent.opacity(0.7), lineWidth: 1))
+                    } else if let n = todo.note {
+                        Text(n).font(.system(size: 14)).lineSpacing(4)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .onTapGesture { model.startNote(todo.id) }
+                    } else {
+                        Text(tr("Add details…  (i)", "説明を書く…（i）")).font(.system(size: 14)).foregroundColor(Look.faint)
+                            .onTapGesture { model.startNote(todo.id) }
+                    }
+                    if model.pendingDelete == todo.id {
+                        Text(tr("⌫ again to delete", "もう一度 ⌫ で消す")).font(.system(size: 12)).foregroundColor(Look.accent)
+                    }
+                    if let e = model.lastError { Text(e).font(.system(size: 12)).foregroundColor(.red) }
+                }
+                .padding(.horizontal, 36).padding(.vertical, 24)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Rectangle().fill(Look.hairline).frame(width: 1)
+            properties.frame(width: 260)
+        }
+    }
+
+    private var properties: some View {
+        let st = model.status(of: todo)
+        return VStack(alignment: .leading, spacing: 14) {
+            row(tr("Status", "状態"), keyHint: "H L") {
+                HStack(spacing: 7) {
+                    StatusIcon(kind: st.kind, size: 12)
+                    Text(st.title).font(.system(size: 13))
+                }
+            }
+            row(tr("Due", "期限"), keyHint: "d") {
+                if model.focus == .editDue(todo.id) {
+                    DueEditor(todo: todo, model: model, field: field)
+                } else if let due = todo.due {
+                    Text(dueText(due)).font(.system(size: 13).monospacedDigit())
+                        .foregroundColor(todo.dueState == .overdue && !todo.done ? Look.accent : .primary)
+                } else {
+                    Text(tr("None", "なし")).font(.system(size: 13)).foregroundColor(Look.faint)
+                }
+            }
+            row(tr("Priority", "緊急度"), keyHint: "p") {
+                if model.focus == .editPriority(todo.id) {
+                    PriorityPicker(model: model)
+                } else {
+                    HStack(spacing: 7) {
+                        PriorityIcon(priority: todo.priority)
+                        Text(priorityName(todo.priority)).font(.system(size: 13))
+                            .foregroundColor(todo.priority == 0 ? Look.faint : todo.priority == 1 ? Look.accent : .primary)
+                    }
+                }
+            }
+            if let src = todo.source {
+                row(tr("Added by", "足した人"), keyHint: nil) { Text(src).font(.system(size: 13)) }
+            }
+            if let c = todo.created {
+                row(tr("Created", "作成"), keyHint: nil) { Text(createdText(c)).font(.system(size: 13).monospacedDigit()) }
+            }
+            if let d = todo.doneAt, todo.done {
+                row(tr("Finished", "完了"), keyHint: nil) { Text(createdText(d)).font(.system(size: 13).monospacedDigit()) }
+            }
+            Spacer()
+        }
+        .padding(20)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Color.white.opacity(0.015))
+    }
+
+    private func row<V: View>(_ label: String, keyHint: String?, @ViewBuilder _ value: () -> V) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(label).font(.system(size: 11.5)).foregroundColor(Look.faint)
+                Spacer()
+                if let k = keyHint { keycap(k) }
+            }
+            value()
+        }
+    }
+}
+
+/// ⌘,: the board's columns. Add, rename, change what they mean, reorder, remove.
+struct ColumnSettings: View {
+    @ObservedObject var model: AppModel
+    var field: FocusState<Focus?>.Binding
+
+    var body: some View {
+        let all = model.snapshot.statuses
+        let counts = Dictionary(grouping: model.snapshot.todos) { model.status(of: $0).id }.mapValues(\.count)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(tr("Columns", "列の設定")).font(.system(size: 18, weight: .semibold)).padding(.horizontal, 20).padding(.top, 18)
+            Text(tr("Kinds: not started · started · done. A card in a done column is finished.",
+                    "種類は 未着手・進行中・完了 の 3 つ。完了の列に入れたカードは終えたものになります。"))
+                .font(.system(size: 12)).foregroundColor(Look.faint).padding(.horizontal, 20).padding(.bottom, 12)
+            ForEach(Array(all.enumerated()), id: \.offset) { i, st in
+                let on = i == model.settingsIndex
+                HStack(spacing: 12) {
+                    Text("\(i + 1)").font(.system(size: 11.5).monospacedDigit()).foregroundColor(Look.faint).frame(width: 16)
+                    StatusIcon(kind: st.kind, size: 13)
+                    if on && model.focus == .statusName && !model.addingStatus {
+                        TextField("", text: $model.draft).textFieldStyle(.plain).font(.system(size: 14))
+                            .focused(field, equals: .statusName)
+                            .onSubmit(model.submitStatusName)
+                    } else {
+                        Text(st.title).font(.system(size: 14))
+                    }
+                    Spacer()
+                    if model.pendingStatusDelete == st.id {
+                        Text(tr("⌫ again to remove (cards move to a column of the same kind)", "もう一度 ⌫ で消す（カードは同じ種類の列へ）"))
+                            .font(.system(size: 11.5)).foregroundColor(Look.accent)
+                    }
+                    Text(tr("\(counts[st.id] ?? 0) cards", "\(counts[st.id] ?? 0) 枚")).font(.system(size: 12)).foregroundColor(Look.faint)
+                    Text(st.kind.title).font(.system(size: 12)).foregroundColor(st.kind == .started ? Look.started : st.kind == .done ? Look.accent : Look.faint)
+                        .frame(width: 56, alignment: .trailing)
+                }
+                .padding(.horizontal, 10).frame(height: 38)
+                .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color.primary.opacity(0.07) : .clear))
+                .overlay(alignment: .leading) {
+                    if on { Capsule().fill(Look.accent).frame(width: 2.5).padding(.vertical, 10) }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { model.settingsIndex = i }
+                .padding(.horizontal, 10)
+            }
+            if model.focus == .statusName && model.addingStatus {
+                HStack(spacing: 12) {
+                    Text("+").font(.system(size: 13)).foregroundColor(Look.accent).frame(width: 16)
+                    StatusIcon(kind: .started, size: 13)
+                    TextField(tr("New column name (e.g. Review)", "新しい列の名前（例: レビュー待ち）"), text: $model.draft)
+                        .textFieldStyle(.plain).font(.system(size: 14))
+                        .focused(field, equals: .statusName)
+                        .onSubmit(model.submitStatusName)
+                }
+                .padding(.horizontal, 20).frame(height: 38)
+            }
+            if let e = model.lastError { Text(e).font(.system(size: 12)).foregroundColor(.red).padding(.horizontal, 20).padding(.top, 8) }
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 struct LinearCard: View {
     let issue: LinearIssue
     let selected: Bool
@@ -846,20 +1467,20 @@ struct LinearCard: View {
     @State private var hover = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text(issue.identifier).font(.system(size: 11, design: .monospaced)).foregroundColor(Look.faint)
                 Spacer()
                 Text(issue.stateName).font(.system(size: 11))
-                    .foregroundColor(issue.stateType == "started" ? .primary : Look.faint)
+                    .foregroundColor(issue.stateType == "started" ? Look.started : Look.faint)
             }
-            Text(issue.title).font(.system(size: 13.5)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                StatusIcon(kind: issue.stateType == "started" ? .started : .todo, size: 12)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1.5 }
+                Text(issue.title).font(.system(size: 13.5, weight: .medium)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            }
             if let d = issue.dueDate, let due = Due(d) {
-                HStack(spacing: 4) {
-                    Image(systemName: "calendar").font(.system(size: 10))
-                    Text(dueText(due)).font(.system(size: 11.5))
-                }
-                .foregroundColor(Look.faint)
+                Chip(icon: "calendar", text: dueText(due))
             }
         }
         .modifier(CardBackground(selected: selected, hover: hover))

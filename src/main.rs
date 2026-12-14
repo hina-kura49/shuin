@@ -1,20 +1,24 @@
 use std::process::ExitCode;
 use todobar::due::{self, Now};
-use todobar::{Error, List, Store, Todo, data_dir, now};
+use todobar::{Error, Kind, List, Store, Todo, data_dir, now, parse_priority, priority_name};
 
 const HELP: &str = "\
 todobar - a to-do list in the macOS menu bar
 
 Usage:
-  todobar add [--top] [--due WHEN] [--from NAME] TEXT...
+  todobar add [--top] [--due WHEN] [--priority P] [--from NAME] TEXT...
                                                add a to-do (--top: make it the next one)
   todobar list [--all] [--json]                show open to-dos (--all: finished ones too)
   todobar done ID...                           mark as done
   todobar undo ID...                           mark as not done
   todobar start ID...                          move to In progress
   todobar stop ID...                           move back to To do
+  todobar move ID STATUS                       put it in a column (a status id or name)
   todobar edit ID TEXT...                      change the text
+  todobar note ID [TEXT...]                    set the details (several lines are fine;
+                                               no TEXT removes them)
   todobar due ID WHEN                          set the deadline (WHEN: none to remove it)
+  todobar priority ID P                        set how urgent: urgent, high, medium, low or none
   todobar top ID                               move to the top (the next one)
   todobar swap ID OTHER                        swap the places of two to-dos
   todobar rm ID...                             delete
@@ -24,6 +28,15 @@ Usage:
   todobar remind                               print (as JSON) the to-dos whose reminder is due now,
                                                and mark them as reminded
   todobar path                                 print where the list is saved
+
+  todobar status                               list the board's columns
+  todobar status add NAME [--kind todo|started|done]
+                                               add a column (default kind: started)
+  todobar status rename STATUS NAME            rename a column
+  todobar status rm STATUS                     remove a column (its to-dos move to one of the
+                                               same kind)
+  todobar status left|right STATUS             move a column
+  todobar status kind STATUS todo|started|done change what a column means
 
 WHEN is a date, a time or both: 2026-12-20 15:00, 12/20, tomorrow 9:00, fri, +3d, 15:00,
 or in Japanese: 明日 15時, 金曜, 12月20日. A deadline without a time is reminded at 9:00 that day.
@@ -59,12 +72,19 @@ fn run(args: &[String]) -> Result<String, String> {
             let mut top = false;
             let mut from = None;
             let mut due_arg = None;
+            let mut priority = 0;
             let mut words = vec![];
             let mut it = rest.iter();
             while let Some(a) = it.next() {
                 match a.as_str() {
                     "--top" => top = true,
                     "--from" => from = Some(it.next().ok_or("--from needs a name")?.clone()),
+                    "--priority" | "-p" => {
+                        let p = it
+                            .next()
+                            .ok_or("--priority needs urgent, high, medium or low")?;
+                        priority = parse_priority(p).ok_or(format!("'{p}' is not a priority"))?;
+                    }
                     "--due" => {
                         due_arg = Some(it.next().ok_or("--due needs a date or time")?.clone())
                     }
@@ -83,6 +103,7 @@ fn run(args: &[String]) -> Result<String, String> {
                 .update(|l| {
                     let id = l.add(&text, top, from, now())?;
                     l.set_due(id, due)?;
+                    l.set_priority(id, priority)?;
                     Ok(id)
                 })
                 .map_err(s)?;
@@ -101,6 +122,15 @@ fn run(args: &[String]) -> Result<String, String> {
                 Some(d) => format!("#{id} is due {}", d.display()),
                 None => format!("#{id} has no deadline"),
             })
+        }
+        "priority" | "prio" => {
+            let [id, p] = rest else {
+                return Err("usage: todobar priority ID urgent|high|medium|low|none".into());
+            };
+            let id = parse_id(id)?;
+            let p = parse_priority(p).ok_or(format!("'{p}' is not a priority"))?;
+            store.update(|l| l.set_priority(id, p)).map_err(s)?;
+            Ok(format!("#{id} priority: {}", priority_name(p)))
         }
         "remind" => {
             let got = store
@@ -163,6 +193,33 @@ fn run(args: &[String]) -> Result<String, String> {
                 join_ids(&ids)
             ))
         }
+        "move" => {
+            let [id, key @ ..] = rest else {
+                return Err("usage: todobar move ID STATUS".into());
+            };
+            let id = parse_id(id)?;
+            let st = store
+                .update(|l| l.set_status(id, &key.join(" "), now()))
+                .map_err(s)?;
+            Ok(format!("moved #{id} to {}", st.name))
+        }
+        "note" => {
+            let (id, text) = rest
+                .split_first()
+                .ok_or("usage: todobar note ID [TEXT...]")?;
+            let id = parse_id(id)?;
+            let text = text
+                .strip_prefix(&["--".to_string()][..])
+                .unwrap_or(text)
+                .join(" ");
+            store.update(|l| l.set_note(id, Some(&text))).map_err(s)?;
+            Ok(if text.trim().is_empty() {
+                format!("removed the details of #{id}")
+            } else {
+                format!("set the details of #{id}")
+            })
+        }
+        "status" | "statuses" => status_cmd(&store, rest),
         "edit" => {
             let (id, text) = rest.split_first().ok_or("usage: todobar edit ID TEXT...")?;
             let id = parse_id(id)?;
@@ -212,6 +269,77 @@ fn run(args: &[String]) -> Result<String, String> {
     }
 }
 
+fn status_cmd(store: &Store, rest: &[String]) -> Result<String, String> {
+    let s = |e: Error| e.to_string();
+    let usage = "usage: todobar status [add NAME [--kind KIND] | rename STATUS NAME | rm STATUS | left STATUS | right STATUS | kind STATUS KIND]";
+    let Some((sub, args)) = rest.split_first() else {
+        let list = store.load().map_err(s)?;
+        return Ok(list
+            .statuses()
+            .iter()
+            .map(|st| {
+                let kind = match st.kind {
+                    Kind::Todo => "todo",
+                    Kind::Started => "started",
+                    Kind::Done => "done",
+                };
+                format!("{:<8} {:<8} {}", st.id, kind, st.name)
+            })
+            .collect::<Vec<_>>()
+            .join("\n"));
+    };
+    match sub.as_str() {
+        "add" => {
+            let mut kind = Kind::Started;
+            let mut words = vec![];
+            let mut it = args.iter();
+            while let Some(a) = it.next() {
+                if a == "--kind" {
+                    let k = it.next().ok_or("--kind needs todo, started or done")?;
+                    kind = Kind::parse(k).ok_or(format!("'{k}' is not todo, started or done"))?;
+                } else {
+                    words.push(a.as_str());
+                }
+            }
+            let st = store
+                .update(|l| l.add_status(&words.join(" "), kind))
+                .map_err(s)?;
+            Ok(format!("added the status {} ({})", st.name, st.id))
+        }
+        "rename" => {
+            let [key, name @ ..] = args else {
+                return Err(usage.into());
+            };
+            let st = store
+                .update(|l| l.rename_status(key, &name.join(" ")))
+                .map_err(s)?;
+            Ok(format!("renamed {} to {}", st.id, st.name))
+        }
+        "rm" | "remove" => {
+            let key = args.join(" ");
+            let st = store.update(|l| l.remove_status(&key)).map_err(s)?;
+            Ok(format!("removed the status {}", st.name))
+        }
+        "kind" => {
+            let [key, k] = args else {
+                return Err(usage.into());
+            };
+            let kind = Kind::parse(k).ok_or(format!("'{k}' is not todo, started or done"))?;
+            let st = store
+                .update(|l| l.set_status_kind(key, kind, now()))
+                .map_err(s)?;
+            Ok(format!("{} is now a {k} status", st.name))
+        }
+        "left" | "right" => {
+            let key = args.join(" ");
+            let dir = if sub == "left" { -1 } else { 1 };
+            store.update(|l| l.move_status(&key, dir)).map_err(s)?;
+            Ok(format!("moved {key} {sub}"))
+        }
+        _ => Err(usage.into()),
+    }
+}
+
 /// " (due 2026-12-20 15:00)", or nothing.
 fn due_suffix(due: Option<due::Due>) -> String {
     due.map(|d| format!(" (due {})", d.display()))
@@ -227,6 +355,9 @@ fn app_json(list: &List) -> String {
         .iter()
         .map(|t| {
             let mut v = serde_json::to_value(t).unwrap_or_default();
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("status".into(), list.status_of(t).id.into());
+            }
             if let (Some(d), Some(obj)) = (t.due, v.as_object_mut()) {
                 obj.insert(
                     "due_state".into(),
@@ -247,6 +378,7 @@ fn app_json(list: &List) -> String {
         "overdue": count(due::DueState::Overdue),
         "today": count(due::DueState::Today),
         "todos": todos,
+        "statuses": list.statuses(),
     })
     .to_string()
 }

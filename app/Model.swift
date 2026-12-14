@@ -79,9 +79,19 @@ struct Todo: Equatable, Identifiable {
     let source: String?
     let dueKey: String?
     let dueState: DueState?
+    /// The column (status id) it is in, as the CLI worked it out.
+    let status: String?
+    /// The details (several lines).
+    let note: String?
+    /// Unix seconds.
+    let created: Int?
+    /// 1 urgent, 2 high, 3 medium, 4 low, 0 none (as in Linear).
+    let priority: Int
 
     init(id: Int, text: String, done: Bool = false, doing: Bool = false, doneAt: Int? = nil, source: String? = nil,
-         dueKey: String? = nil, dueState: DueState? = nil) {
+         dueKey: String? = nil, dueState: DueState? = nil, status: String? = nil, note: String? = nil,
+         created: Int? = nil, priority: Int = 0) {
+        self.priority = priority
         self.id = id
         self.text = text
         self.done = done
@@ -90,6 +100,9 @@ struct Todo: Equatable, Identifiable {
         self.source = source
         self.dueKey = dueKey
         self.dueState = dueState
+        self.status = status
+        self.note = note
+        self.created = created
     }
 
     init?(_ obj: [String: Any]) {
@@ -97,11 +110,74 @@ struct Todo: Equatable, Identifiable {
         self.init(id: id, text: text, done: (obj["done"] as? Bool) ?? false, doing: (obj["doing"] as? Bool) ?? false,
                   doneAt: obj["done_at"] as? Int,
                   source: obj["source"] as? String, dueKey: obj["due"] as? String,
-                  dueState: (obj["due_state"] as? String).flatMap(DueState.init(rawValue:)))
+                  dueState: (obj["due_state"] as? String).flatMap(DueState.init(rawValue:)),
+                  status: obj["status"] as? String, note: obj["note"] as? String, created: obj["created"] as? Int,
+                  priority: (obj["priority"] as? Int) ?? 0)
     }
+
+    /// The kind of column it belongs in when it has no (known) status.
+    var kind: StatusKind { done ? .done : doing ? .started : .todo }
 
     var due: Due? { dueKey.flatMap(Due.init) }
 }
+
+/// What a column means: not started, started, or finished.
+enum StatusKind: String, CaseIterable {
+    case todo, started, done
+
+    var title: String {
+        switch self {
+        case .todo: return tr("Not started", "未着手")
+        case .started: return tr("Started", "進行中")
+        case .done: return tr("Done", "完了")
+        }
+    }
+
+    /// todo → started → done → todo (t in the column settings).
+    var next: StatusKind {
+        switch self {
+        case .todo: return .started
+        case .started: return .done
+        case .done: return .todo
+        }
+    }
+}
+
+/// A column on the board (`todobar status`).
+struct BoardStatus: Hashable {
+    let id: String
+    let name: String
+    let kind: StatusKind
+
+    /// The default three show in the app's language until renamed.
+    var title: String {
+        switch (id, name) {
+        case ("todo", "To do"): return tr("To do", "やること")
+        case ("doing", "In progress"): return tr("In progress", "進行中")
+        case ("done", "Done"): return tr("Done", "終えたもの")
+        default: return name
+        }
+    }
+
+    init(id: String, name: String, kind: StatusKind) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+    }
+
+    init?(_ obj: [String: Any]) {
+        guard let id = obj["id"] as? String, let name = obj["name"] as? String,
+              let kind = (obj["kind"] as? String).flatMap(StatusKind.init(rawValue:))
+        else { return nil }
+        self.init(id: id, name: name, kind: kind)
+    }
+}
+
+let defaultStatuses = [
+    BoardStatus(id: "todo", name: "To do", kind: .todo),
+    BoardStatus(id: "doing", name: "In progress", kind: .started),
+    BoardStatus(id: "done", name: "Done", kind: .done),
+]
 
 /// What `todobar json` prints, parsed.
 struct Snapshot: Equatable {
@@ -109,6 +185,7 @@ struct Snapshot: Equatable {
     var todos: [Todo]
     var overdue = 0
     var dueToday = 0
+    var statuses = defaultStatuses
 
     static func parse(_ json: String) -> Snapshot? {
         guard let data = json.data(using: .utf8),
@@ -116,8 +193,16 @@ struct Snapshot: Equatable {
               let bar = obj["bar"] as? String
         else { return nil }
         let todos = ((obj["todos"] as? [[String: Any]]) ?? []).compactMap(Todo.init)
+        let statuses = ((obj["statuses"] as? [[String: Any]]) ?? []).compactMap(BoardStatus.init)
         return Snapshot(bar: bar, todos: todos, overdue: (obj["overdue"] as? Int) ?? 0,
-                        dueToday: (obj["today"] as? Int) ?? 0)
+                        dueToday: (obj["today"] as? Int) ?? 0,
+                        statuses: statuses.isEmpty ? defaultStatuses : statuses)
+    }
+
+    /// The column a to-do is in: its status if known, else the first of its kind.
+    func status(of t: Todo) -> BoardStatus {
+        if let id = t.status, let s = statuses.first(where: { $0.id == id }) { return s }
+        return statuses.first { $0.kind == t.kind } ?? statuses.first { $0.kind == .todo } ?? defaultStatuses[0]
     }
 
     var open: [Todo] { todos.filter { !$0.done } }
@@ -194,34 +279,83 @@ func claudeInstructions(cliPath: String) -> String {
 
 // MARK: - Board and keyboard
 
-/// One card the keyboard can select. To-do and In progress cards are both `.todo`.
+/// One card the keyboard can select. Cards in a Done column are `.done`, the others `.todo`.
 enum NavItem: Hashable {
     case todo(Int), done(Int), linear(String)
 }
 
-/// The board's columns, left to right.
-enum BoardColumn: Int, CaseIterable {
-    case todo, doing, done, linear
+/// A column on the board: one of the statuses, or Linear (last, when connected).
+enum Lane: Hashable {
+    case status(BoardStatus), linear
 
-    var title: String {
-        switch self {
-        case .todo: return tr("To do", "やること")
-        case .doing: return tr("In progress", "進行中")
-        case .done: return tr("Done", "終えたもの")
-        case .linear: return "Linear"
-        }
+    var status: BoardStatus? {
+        if case .status(let s) = self { return s }
+        return nil
     }
 }
 
-/// The cards of each column (always four; Linear is empty unless connected).
-func boardColumns(_ s: Snapshot, doneLimit: Int, linear: [String]) -> [[NavItem]] {
-    let open = s.open
-    return [
-        open.filter { !$0.doing }.map { .todo($0.id) },
-        open.filter(\.doing).map { .todo($0.id) },
-        s.recentlyDone(limit: doneLimit).map { .done($0.id) },
-        linear.map { .linear($0) },
-    ]
+func boardLanes(_ s: Snapshot, linear: Bool) -> [Lane] {
+    s.statuses.map(Lane.status) + (linear ? [.linear] : [])
+}
+
+/// How the cards of a (not done) column are ordered. Chosen with s; kept in UserDefaults.
+enum SortOrder: String, CaseIterable {
+    case manual, due, priority, newest, oldest, title
+
+    static let key = "sortOrder"
+
+    var title: String {
+        switch self {
+        case .manual: return tr("As you arranged them", "自分で並べた順")
+        case .due: return tr("Deadline, soonest first", "期限が近い順")
+        case .priority: return tr("Priority, most urgent first", "緊急度が高い順")
+        case .newest: return tr("Newest first", "新しい順")
+        case .oldest: return tr("Oldest first", "古い順")
+        case .title: return tr("By title", "題の順")
+        }
+    }
+
+    /// Stable: cards that tie keep the order you arranged them in.
+    func sorted(_ todos: [Todo]) -> [Todo] {
+        let indexed = Array(todos.enumerated())
+        func less(_ a: (offset: Int, element: Todo), _ b: (offset: Int, element: Todo)) -> Bool {
+            let x = a.element, y = b.element
+            switch self {
+            case .manual: break
+            case .due:
+                // no deadline last; "2026-12-20" and "2026-12-20T15:00" compare as text
+                if x.dueKey != y.dueKey {
+                    guard let dx = x.dueKey else { return false }
+                    guard let dy = y.dueKey else { return true }
+                    return dx < dy
+                }
+            case .priority:
+                let px = x.priority == 0 ? 9 : x.priority, py = y.priority == 0 ? 9 : y.priority
+                if px != py { return px < py }
+            case .newest: if x.created != y.created { return (x.created ?? 0) > (y.created ?? 0) }
+            case .oldest: if x.created != y.created { return (x.created ?? 0) < (y.created ?? 0) }
+            case .title:
+                let c = x.text.localizedStandardCompare(y.text)
+                if c != .orderedSame { return c == .orderedAscending }
+            }
+            return a.offset < b.offset
+        }
+        return indexed.sorted(by: less).map(\.element)
+    }
+}
+
+/// The cards of each lane, in the same order as `boardLanes`. Done columns show the most recently
+/// finished first, at most `doneLimit`; the others follow `sort`.
+func boardColumns(_ s: Snapshot, doneLimit: Int, linear: [String]?, sort: SortOrder = .manual) -> [[NavItem]] {
+    var cols: [[NavItem]] = s.statuses.map { st in
+        let mine = s.todos.filter { s.status(of: $0).id == st.id }
+        if st.kind == .done {
+            return mine.sorted { ($0.doneAt ?? 0) > ($1.doneAt ?? 0) }.prefix(doneLimit).map { .done($0.id) }
+        }
+        return sort.sorted(mine).map { .todo($0.id) }
+    }
+    if let linear { cols.append(linear.map { .linear($0) }) }
+    return cols
 }
 
 /// (column, row) of a card.
@@ -261,22 +395,23 @@ func gridReselected(_ sel: NavItem?, old: [[NavItem]], new: [[NavItem]]) -> NavI
     return nil
 }
 
-/// What moving a card one column left (-1) or right (+1) does, as a CLI command.
-/// To do ⇄ In progress ⇄ Done. Linear cards do not move.
-func moveCardCommand(from column: BoardColumn, dir: Int, id: Int) -> [String]? {
-    switch (column, dir) {
-    case (.todo, 1): return ["start", String(id)]
-    case (.doing, -1): return ["stop", String(id)]
-    case (.doing, 1): return ["done", String(id)]
-    case (.done, -1): return ["start", String(id)]
-    default: return nil
-    }
+/// The status a card moves to one column left (-1) or right (+1), or nil (an edge, or Linear).
+func moveTarget(lanes: [Lane], from c: Int, dir: Int) -> BoardStatus? {
+    guard lanes.indices.contains(c), lanes[c].status != nil, lanes.indices.contains(c + dir) else { return nil }
+    return lanes[c + dir].status
+}
+
+/// The status a new card (n) goes in: the column you are on, unless that is a Done column or Linear;
+/// then the first To do column.
+func newCardStatus(lanes: [Lane], at c: Int?) -> BoardStatus {
+    if let c, lanes.indices.contains(c), let s = lanes[c].status, s.kind != .done { return s }
+    return lanes.compactMap(\.status).first { $0.kind == .todo } ?? defaultStatuses[0]
 }
 
 /// The card to swap places with when the grabbed card moves up (-1) or down (+1) in its column.
-/// Only To do and In progress cards are reordered (Done is in the order they were finished).
+/// Done cards (in the order they were finished) and Linear cards are not reordered.
 func swapNeighbor(_ sel: NavItem?, in cols: [[NavItem]], dir: Int) -> (Int, Int)? {
-    guard let (c, r) = gridPosition(sel, in: cols), c <= BoardColumn.doing.rawValue,
+    guard let (c, r) = gridPosition(sel, in: cols),
           case .todo(let id) = cols[c][r], cols[c].indices.contains(r + dir),
           case .todo(let other) = cols[c][r + dir]
     else { return nil }
@@ -313,7 +448,7 @@ struct Grab: Equatable {
 /// What a key does on the board (when no text field is being typed in).
 enum ListKey: Equatable {
     case down, up, left, right, first, last, moveLeft, moveRight, moveUp, moveDown
-    case activate, finish, dueDate, edit, top, delete, new, find, palette, refresh
+    case activate, finish, dueDate, priority, sort, edit, top, delete, new, find, palette, refresh
 }
 
 /// Key codes that do not come as characters.
@@ -345,6 +480,8 @@ func listKey(chars: String, keyCode: UInt16) -> ListKey? {
     case "G": return .last
     case "x": return .finish
     case "d": return .dueDate
+    case "p": return .priority
+    case "s": return .sort
     case "e": return .edit
     case "t": return .top
     case "n", "a": return .new
@@ -358,8 +495,9 @@ func listKey(chars: String, keyCode: UInt16) -> ListKey? {
 /// Where the keyboard is: the list (h/j/k/l work), the input at the top, or a row being edited.
 /// Tab switches between the input and the list.
 enum Focus: Hashable {
-    /// `.add` is the input at the top (find); `.newCard(column)` is a new card being written in a column.
-    case list, add, editText(Int), editDue(Int), newCard(Int)
+    /// `.add` is the input at the top (find); `.newCard(column)` is a new card being written in a column;
+    /// `.editNote(id)` the details of a to-do; `.statusName` a column's name in the column settings.
+    case list, add, editText(Int), editDue(Int), newCard(Int), editNote(Int), statusName, editPriority(Int)
 
     func tabbed(back: Bool) -> Focus {
         self == .add ? .list : .add
@@ -372,16 +510,25 @@ let duePresets: [(label: String, when: String)] = [
     (tr("None", "なし"), "none"),
 ]
 
+/// The choices of the priority picker (p), in order, and the value the CLI takes.
+let priorityPresets: [(label: String, value: Int)] = [
+    (tr("Urgent", "緊急"), 1), (tr("High", "高"), 2), (tr("Medium", "中"), 3), (tr("Low", "低"), 4), (tr("None", "なし"), 0),
+]
+
+func priorityName(_ p: Int) -> String {
+    priorityPresets.first { $0.value == p }?.label ?? tr("None", "なし")
+}
+
+/// Where the picker starts: the to-do's priority (none → Urgent, the first).
+func priorityChoiceIndex(_ p: Int) -> Int {
+    p == 0 ? 0 : priorityPresets.firstIndex { $0.value == p } ?? 0
+}
+
 /// h / l in the deadline editor: move between the choices, stopping at the ends.
 func duePresetMoved(_ i: Int, by d: Int) -> Int {
     min(max(i + d, 0), duePresets.count - 1)
 }
 
-/// n makes a new card in the column you are on. To do and In progress keep it there; anywhere else
-/// (Done, Linear) it goes to To do.
-func newCardColumn(_ current: BoardColumn?) -> BoardColumn {
-    current == .doing ? .doing : .todo
-}
 
 /// The id in the CLI's answer to `add` ("added #12: …").
 func addedID(_ output: String) -> Int? {
@@ -438,11 +585,12 @@ struct ModifierTap {
 
 /// Everything that would otherwise need the mouse.
 enum Command: CaseIterable, Equatable {
-    case new, refresh, linear, copyInstructions, revealFile, accessibility, toggleMenuBar, toggleLogin, quit
+    case new, columns, refresh, linear, copyInstructions, revealFile, accessibility, toggleMenuBar, toggleLogin, quit
 
     var title: String {
         switch self {
         case .new: return tr("New to-do", "新しく作る")
+        case .columns: return tr("Columns (add, rename, reorder, remove)", "列の設定（増やす・名前・並び・消す）")
         case .refresh: return tr("Refresh", "更新")
         case .linear: return tr("Linear settings (API key, current cycle)", "Linear の設定（API キー・今のサイクル）")
         case .copyInstructions: return tr("Copy instructions for Claude Code", "Claude Code 向けの指示をコピー")
@@ -457,6 +605,7 @@ enum Command: CaseIterable, Equatable {
     var key: String? {
         switch self {
         case .new: return "n"
+        case .columns: return "⌘,"
         case .refresh: return "r"
         default: return nil
         }

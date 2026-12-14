@@ -71,7 +71,11 @@ final class LauncherPanel: NSPanel {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         guard let f = screen?.visibleFrame else { return }
-        setFrameOrigin(NSPoint(x: f.midX - frame.width / 2, y: f.minY + f.height * 0.62 - frame.height / 2))
+        // never taller than the screen; a little above the middle, but never off its top
+        let h = min(Look.height, f.height - 60)
+        if frame.height != h { setContentSize(NSSize(width: frame.width, height: h)) }
+        let y = min(f.minY + f.height * 0.62 - h / 2, f.maxY - h - 24)
+        setFrameOrigin(NSPoint(x: f.midX - frame.width / 2, y: max(f.minY + 12, y)))
     }
 }
 
@@ -236,8 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     }
 
     func hidePanel() {
-        model.focus = .list
-        model.grab.drop()
+        model.willHide()
         panel.orderOut(nil)
         NSApp.hide(nil)  // give the previous app its place back
     }
@@ -307,7 +310,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             let svc = SMAppService.mainApp
             if svc.status == .enabled { try? svc.unregister() } else { try? svc.register() }
         case .quit: NSApp.terminate(nil)
-        case .new, .refresh: break  // handled by the model
+        case .new, .columns, .refresh: break  // handled by the model
         }
     }
 
