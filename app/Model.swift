@@ -288,8 +288,8 @@ let helpSections: [(title: String, keys: [(String, String)])] = [
         ("↵", tr("Open the card", "カードを開く")), ("f", tr("Find", "探す")), ("esc", tr("Back / put away", "戻る・しまう")),
     ]),
     (tr("Cards", "カード"), [
-        ("n", tr("New card in this column", "この列に新しく")), ("x", tr("Finish", "完了")), ("e", tr("Edit the title", "題を直す")),
-        ("d", tr("Deadline", "期限")), ("p", tr("Priority", "緊急度")), ("r", tr("Repeat", "繰り返し")),
+        ("n", tr("New card in this column", "この列に新しく")), ("x", tr("Finish", "完了")), ("r  e", tr("Rename", "名前を変える")),
+        ("d", tr("Deadline", "期限")), ("p", tr("Priority", "緊急度")), ("⇧ R", tr("Repeat", "繰り返し")),
         ("t", tr("To the top", "一番上へ")), ("⌫ ⌫", tr("Delete", "消す")),
     ]),
     (tr("Carry", "運ぶ"), [
@@ -514,7 +514,8 @@ func listKey(chars: String, keyCode: UInt16) -> ListKey? {
     case "f", "/": return .find
     case ":": return .palette
     case "?": return .help
-    case "r": return .repeats
+    case "r": return .edit
+    case "R": return .repeats
     default: return nil
     }
 }

@@ -301,7 +301,7 @@ final class AppModel: ObservableObject {
             let to = settingsIndex + dir
             guard all.indices.contains(to) else { break }
             change(["status", dir == 1 ? "right" : "left", st.id]) { ok in if ok { self.settingsIndex = to } }
-        case (_, KeyCode.enter), ("e", _):
+        case (_, KeyCode.enter), ("e", _), ("r", _):
             guard let st = settingsStatus else { break }
             addingStatus = false
             draft = st.name
@@ -827,11 +827,11 @@ final class AppModel: ObservableObject {
         let c = e.characters ?? ""
         if e.keyCode != KeyCode.delete { pendingDelete = nil }
         switch (c, e.keyCode) {
-        case (_, KeyCode.enter), ("e", _): startEdit(id)
+        case (_, KeyCode.enter), ("e", _), ("r", _): startEdit(id)
         case ("i", _), ("o", _), ("a", _): startNote(id)
         case ("d", _): startDue(id)
         case ("p", _): startPriority(id)
-        case ("r", _): startRepeat(id)
+        case ("R", _): startRepeat(id)
         case ("x", _):
             if todo(id)?.done == true { change(["undo", String(id)]) } else { change(["done", String(id)]) }
         case ("H", _), ("h", _): moveCard(dir: -1)
@@ -1284,7 +1284,7 @@ struct PanelView: View {
                     ("J K", tr("Reorder", "並べ替え")), ("⌫⌫", tr("Remove", "消す")), ("esc", tr("Back", "戻る"))]
         }
         if model.detail != nil {
-            return [("e", tr("Title", "題")), ("i", tr("Details", "説明")), ("d", tr("Due", "期限")), ("p", tr("Priority", "緊急度")), ("r", tr("Repeat", "繰り返し")), ("H L", tr("Column", "列")),
+            return [("r", tr("Rename", "名前")), ("i", tr("Details", "説明")), ("d", tr("Due", "期限")), ("p", tr("Priority", "緊急度")), ("⇧R", tr("Repeat", "繰り返し")), ("H L", tr("Column", "列")),
                     ("x", tr("Done", "完了")), ("esc", tr("Back", "戻る"))]
         }
         switch model.selection {
@@ -1771,7 +1771,7 @@ struct DetailView: View {
                     }
                 }
             }
-            row(tr("Repeat", "繰り返し"), keyHint: "r") {
+            row(tr("Repeat", "繰り返し"), keyHint: "⇧R") {
                 if model.focus == .editRepeat(todo.id) {
                     RepeatPicker(model: model)
                 } else if let r = repeatTitle(todo.repeatRule) {

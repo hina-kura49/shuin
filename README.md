@@ -58,7 +58,7 @@ Tap Command+Shift or press **⌃⇧T** anywhere to open the window. It starts in
 | `Space` | Grab the selected card (it lifts off the board). Then `h` / `l` carry it to the previous / next column (To do ⇄ In progress ⇄ Done; press again to go on to the end) and `j` / `k` down / up in its column. Hold Space while moving and let go to drop, or tap Space to pick up and again to put down |
 | `g` / `G` | First / last card in the column |
 | Enter | Open the card: title, details, status, deadline, priority (a Linear issue opens in the browser) |
-| `e` | Edit the title |
+| `r` or `e` | Rename (edit the title) |
 | `p` | Priority: `h` / `l` pick Urgent · High · Medium · Low · None and Enter, or `1`–`4` (`0`: none) |
 | `x` | Finish the to-do (bring back a done one) |
 | `d` | Set the deadline: `h` / `l` pick Today · Tomorrow · +3d · +1w · None and Enter sets it, or type a date (12/20 15:00, fri); Esc cancels |
@@ -69,7 +69,7 @@ Tap Command+Shift or press **⌃⇧T** anywhere to open the window. It starts in
 | `⌫` twice | Delete |
 | `n` | New card in this column (Enter adds, Esc cancels) |
 | `⌘,` | Statuses (the columns), also from "Statuses" in the top bar; by mouse or keys (`n` add, Enter rename, `t` kind, `J` `K` reorder, `⌫⌫` remove) |
-| `r` | Repeat: `h` / `l` pick None · Daily · Weekdays · Weekly · Monthly, Enter. Finishing it adds the next one, due at the next time |
+| `⇧R` | Repeat: `h` / `l` pick None · Daily · Weekdays · Weekly · Monthly, Enter. Finishing it adds the next one, due at the next time |
 | `⌘R` | Refresh |
 | Tab | Input ↔ list |
 | Esc | Leave a field; in the list, close the panel |
