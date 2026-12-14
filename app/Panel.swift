@@ -463,6 +463,7 @@ final class AppModel: ObservableObject {
                     self.draft = ""
                     self.focus = .list
                     if let id { self.follow = .todo(id) }
+                    if self.tutorial == .new { self.nextTutorialStep() }
                 }
                 self.refresh()
             }
@@ -604,6 +605,7 @@ final class AppModel: ObservableObject {
         paletteOpen = false
         switch c {
         case .help: openHelp()
+        case .tutorial: startTutorial()
         case .new: startNew()
         case .spaces: openSpaces()
         case .columns: openSettings()
@@ -638,7 +640,98 @@ final class AppModel: ObservableObject {
     // MARK: keys
 
     /// Letting go of Space drops a card that was carried while holding it.
+    // MARK: tutorial
+
+    /// The step being taught; nil when the tutorial is not running.
+    @Published var tutorial: TutorialStep?
+    /// Where to go back to when it ends.
+    private var tutorialReturn = mainSpace
+    /// The column a grabbed card started in (the carry step needs it to change).
+    private var tutorialGrabColumn: Int?
+
+    /// Make a fresh board of sample cards in its own workspace and switch to it.
+    func startTutorial() {
+        if space != tutorialSpace { tutorialReturn = space }
+        paletteOpen = false; helpOpen = false; sortOpen = false; spacesOpen = false; settingsOpen = false; detail = nil
+        let cli = cliPath
+        DispatchQueue.global(qos: .userInitiated).async {
+            _ = runCLI(cli, ["space", "rm", tutorialSpace, "--force"])
+            let sp = spaceArgs(tutorialSpace)
+            for (text, state) in tutorialCards {
+                let r = runCLI(cli, sp + ["add", "--", text])
+                guard let id = addedID(r.out) else { continue }
+                if state == "doing" { _ = runCLI(cli, sp + ["start", String(id)]) }
+                if state == "done" { _ = runCLI(cli, sp + ["done", String(id)]) }
+            }
+            DispatchQueue.main.async {
+                self.switchSpace(tutorialSpace)
+                self.tutorial = .move
+                self.follow = .todo(1)
+            }
+        }
+    }
+
+    /// Back to the user's own board; the sample board is removed.
+    func endTutorial() {
+        tutorial = nil
+        grab = Grab()
+        switchSpace(tutorialReturn)
+        let cli = cliPath
+        DispatchQueue.global(qos: .utility).async { _ = runCLI(cli, ["space", "rm", tutorialSpace, "--force"]) }
+    }
+
+    /// Go to the next step (also the "next" button, for when a step will not register).
+    func nextTutorialStep() {
+        guard let t = tutorial else { return }
+        tutorial = TutorialStep(rawValue: t.rawValue + 1) ?? .end
+    }
+
+    private struct Probe {
+        var selection: NavItem?
+        var column: Int?
+        var grabbing: Bool
+        var detail: Int?
+        var focus: Focus
+    }
+
+    private var probe: Probe {
+        Probe(selection: selection, column: gridPosition(selection, in: columns)?.0, grabbing: grab.active, detail: detail, focus: focus)
+    }
+
+    /// After a key: did it do what the current step asks?
+    private func tutorialObserve(_ e: NSEvent, before b: Probe) {
+        guard let step = tutorial else { return }
+        let a = probe
+        if !b.grabbing && a.grabbing { tutorialGrabColumn = b.column }
+        let c = e.charactersIgnoringModifiers ?? ""
+        var done = false
+        switch step {
+        case .move:
+            done = ["j", "k"].contains(c) || e.keyCode == KeyCode.up || e.keyCode == KeyCode.down
+            done = done && a.selection != b.selection && a.column == b.column
+        case .column:
+            done = !a.grabbing && a.column != nil && b.column != nil && a.column != b.column
+        case .new:
+            break  // submitNew moves it on
+        case .carry:
+            done = b.grabbing && !a.grabbing && tutorialGrabColumn != nil && a.column != tutorialGrabColumn
+        case .open:
+            done = b.detail != nil && a.detail == nil
+        case .finish:
+            done = c == "x" && b.focus == .list
+        case .end:
+            break
+        }
+        if done { nextTutorialStep() }
+    }
+
     func handleKeyUp(_ e: NSEvent) {
+        let before = probe
+        handleKeyUpInner(e)
+        tutorialObserve(e, before: before)
+    }
+
+    private func handleKeyUpInner(_ e: NSEvent) {
         if e.keyCode == KeyCode.space { grab.spaceUp() }
     }
 
@@ -651,6 +744,18 @@ final class AppModel: ObservableObject {
     /// Whether a text field is in use is decided by `focus` (the model), not by AppKit's first
     /// responder, so h/j/k/l never end up typed into the input by accident.
     func handleKey(_ e: NSEvent, typing: Bool) -> Bool {
+        // the last step: Enter finishes the tutorial
+        if tutorial == .end && e.keyCode == KeyCode.enter && focus == .list && detail == nil {
+            endTutorial()
+            return true
+        }
+        let before = probe
+        let handled = handleKeyInner(e, typing: typing)
+        tutorialObserve(e, before: before)
+        return handled
+    }
+
+    private func handleKeyInner(_ e: NSEvent, typing: Bool) -> Bool {
         let mods = e.modifierFlags.intersection([.command, .control, .option])
         if helpOpen {
             // any key closes it; ⌘ keys still do their thing
@@ -912,6 +1017,7 @@ struct PanelView: View {
         VStack(spacing: 0) {
             input
             Rectangle().fill(Look.hairline).frame(height: 1)
+            if let step = model.tutorial { TutorialBanner(step: step, model: model) }
             Group {
                 if model.helpOpen {
                     HelpView().frame(maxHeight: .infinity, alignment: .top)
@@ -1596,6 +1702,35 @@ struct PriorityChip: View {
             .padding(.horizontal, 5).frame(height: 20)
             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(priority == 1 ? Look.accent.opacity(0.6) : Look.hairline, lineWidth: 1))
             .help(priorityName(priority))
+    }
+}
+
+/// The current tutorial step, above the board: what to do, with its keys.
+struct TutorialBanner: View {
+    let step: TutorialStep
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(tr("Tutorial", "チュートリアル")).font(.system(size: 11, weight: .medium)).foregroundColor(Look.accent)
+            Text(step.progress).font(.system(size: 11).monospacedDigit()).foregroundColor(Look.faint)
+            Text(step.keys).font(.system(size: 12, weight: .medium, design: .rounded))
+                .padding(.horizontal, 7).frame(minWidth: 26, minHeight: 22)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Look.accent))
+                .foregroundColor(.white)
+            Text(step.text).font(.system(size: 13.5)).lineLimit(2)
+            Spacer(minLength: 8)
+            if step != .end {
+                Button(tr("Skip", "とばす")) { model.nextTutorialStep() }.buttonStyle(.plain)
+                    .font(.system(size: 12)).foregroundColor(Look.faint)
+            }
+            Button(step == .end ? tr("Finish", "終える") : tr("Quit", "やめる")) { model.endTutorial() }.buttonStyle(.plain)
+                .font(.system(size: 12)).foregroundColor(step == .end ? Look.accent : Look.faint)
+        }
+        .padding(.horizontal, 20).frame(height: 48)
+        .background(Look.accent.opacity(0.10))
+        .overlay(alignment: .bottom) { Rectangle().fill(Look.accent.opacity(0.35)).frame(height: 1) }
+        .animation(.easeOut(duration: 0.2), value: step)
     }
 }
 

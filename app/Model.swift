@@ -549,8 +549,59 @@ func spaceArgs(_ space: String) -> [String] {
 }
 
 func spaceTitle(_ space: String) -> String {
-    space.isEmpty || space == mainSpace ? tr("Main", "メイン") : space
+    if space == tutorialSpace { return tr("Tutorial", "チュートリアル") }
+    return space.isEmpty || space == mainSpace ? tr("Main", "メイン") : space
 }
+
+// MARK: - Tutorial
+
+/// The workspace the tutorial plays in, so the user's own cards are never touched.
+let tutorialSpace = "tutorial"
+
+/// The steps of the tutorial: each is done by actually doing it on a board of sample cards.
+enum TutorialStep: Int, CaseIterable {
+    case move, column, new, carry, open, finish, end
+
+    var keys: String {
+        switch self {
+        case .move: return "j k"
+        case .column: return "h l"
+        case .new: return "i"
+        case .carry: return "space"
+        case .open: return "↵"
+        case .finish: return "x"
+        case .end: return "↵"
+        }
+    }
+
+    var text: String {
+        switch self {
+        case .move: return tr("Move up and down between cards with j and k.", "j と k で、カードを上下に移ってみましょう。")
+        case .column: return tr("Move to the next column with h and l.", "h と l で、となりの列へ移ってみましょう。")
+        case .new: return tr("Press i, write a card, and press Enter. It goes right under the selected one.",
+                             "i を押して何か書き、Enter で作りましょう。選んでいるカードのすぐ下に入ります。")
+        case .carry: return tr("Grab a card with Space, carry it to another column with l (or h), and press Space to put it down.",
+                               "Space でカードをつかみ、l（か h）で別の列へ運んで、もう一度 Space で離しましょう。")
+        case .open: return tr("Open a card with Enter (details, deadline, priority), then go back with Esc.",
+                              "Enter でカードを開き（説明・期限・緊急度）、Esc で戻りましょう。")
+        case .finish: return tr("Finish a card with x.", "x でカードを終えましょう。")
+        case .end: return tr("That's all. Tap ⌘⇧ anywhere to open Shuin, and press ? for every key. Enter to finish.",
+                             "これで終わりです。どこからでも ⌘⇧ で開けます。キーの一覧は ? で。Enter で終えます。")
+        }
+    }
+
+    /// "2 / 6" (the last one is not counted as a task)
+    var progress: String { "\(min(rawValue + 1, TutorialStep.allCases.count - 1)) / \(TutorialStep.allCases.count - 1)" }
+}
+
+/// The sample cards: (text, state), in board order. state: todo, doing, done.
+let tutorialCards: [(String, String)] = [
+    (tr("Welcome. Move with j and k", "ようこそ。j と k で上下に動けます"), "todo"),
+    (tr("h and l move to the next column", "h と l で、となりの列へ動けます"), "todo"),
+    (tr("Grab me with Space and carry me to In progress", "Space でつかんで、進行中へ運んでみてください"), "todo"),
+    (tr("Enter opens a card: details, deadline, priority", "Enter で開くと、説明・期限・緊急度を書けます"), "doing"),
+    (tr("Cards finished with x come here", "x で終えたカードはここに来ます"), "done"),
+]
 
 /// The choices of the repeat picker (r) and the value the CLI takes.
 let repeatPresets: [(label: String, value: String)] = [
@@ -647,11 +698,12 @@ struct ModifierTap {
 
 /// Everything that would otherwise need the mouse.
 enum Command: CaseIterable, Equatable {
-    case help, new, spaces, columns, refresh, linear, copyInstructions, revealFile, accessibility, toggleMenuBar, toggleLogin, quit
+    case help, tutorial, new, spaces, columns, refresh, linear, copyInstructions, revealFile, accessibility, toggleMenuBar, toggleLogin, quit
 
     var title: String {
         switch self {
         case .help: return tr("Keys and how to use it", "キーと使い方")
+        case .tutorial: return tr("Tutorial (learn it by doing)", "チュートリアル（触って覚える）")
         case .new: return tr("New to-do", "新しく作る")
         case .spaces: return tr("Workspaces (switch, new)", "ワークスペース（切り替え・新しく）")
         case .columns: return tr("Statuses (add, rename, reorder, remove)", "ステータスの設定（足す・名前・種類・並び・消す）")

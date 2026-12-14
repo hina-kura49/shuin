@@ -13,7 +13,7 @@ Tap **Command+Shift** (on their own) or press **⌃⇧T** anywhere: a window ope
 - Your Linear issues are listed too (optional, read-only).
 - Black at 90 %, with vermilion red as the one accent.
 
-Press `?` in the window to see every key (it is shown the first time, too).
+The first time it opens, a short tutorial lets you try every move on a board of sample cards (run it again from ⌘K → Tutorial). Press `?` in the window to see every key.
 
 Tapping Command+Shift needs the Accessibility permission (Shuin asks on first launch); ⌃⇧T works without it. The menu bar count is optional (⌘K → Show in menu bar).
 
