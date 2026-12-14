@@ -4,5 +4,5 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$root/target"
-swiftc -o "$root/target/todobar-app-tests" "$root/app/Model.swift" "$root/app/Linear.swift" "$root/app/tests/main.swift"
-"$root/target/todobar-app-tests"
+swiftc -o "$root/target/shuin-app-tests" "$root/app/Model.swift" "$root/app/Linear.swift" "$root/app/tests/main.swift"
+"$root/target/shuin-app-tests"

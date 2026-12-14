@@ -1,5 +1,5 @@
 [package]
-name = "todobar"
+name = "shuin"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
@@ -8,7 +8,7 @@ readme = "README.md"
 keywords = ["todo", "macos", "menubar", "claude-code"]
 categories = ["command-line-utilities"]
 authors = ["Kurashina Hinata"]
-repository = "https://github.com/hina-kura49/todobar"
+repository = "https://github.com/hina-kura49/shuin"
 
 [dependencies]
 jiff = { version = "1.0.1", default-features = false, features = ["std", "tz-system"] }

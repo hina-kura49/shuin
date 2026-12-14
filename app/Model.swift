@@ -1,5 +1,5 @@
-// The parts of TodoBar.app that need only Foundation, so app/test.sh can test them without AppKit:
-// language, the to-dos as read from `todobar json`, the menu bar text and how deadlines are shown.
+// The parts of Shuin.app that need only Foundation, so app/test.sh can test them without AppKit:
+// language, the to-dos as read from `shuin json`, the menu bar text and how deadlines are shown.
 import Foundation
 
 /// The language of the app's own text.
@@ -69,7 +69,7 @@ struct Due: Equatable {
     }
 }
 
-/// One to-do as the app sees it (from `todobar json`).
+/// One to-do as the app sees it (from `shuin json`).
 struct Todo: Equatable, Identifiable {
     let id: Int
     let text: String
@@ -146,7 +146,7 @@ enum StatusKind: String, CaseIterable {
     }
 }
 
-/// A column on the board (`todobar status`).
+/// A column on the board (`shuin status`).
 struct BoardStatus: Hashable {
     let id: String
     let name: String
@@ -182,7 +182,7 @@ let defaultStatuses = [
     BoardStatus(id: "done", name: "Done", kind: .done),
 ]
 
-/// What `todobar json` prints, parsed.
+/// What `shuin json` prints, parsed.
 struct Snapshot: Equatable {
     var bar: String
     var todos: [Todo]
@@ -260,7 +260,7 @@ func barTitle(_ s: Snapshot, _ o: BarOptions, linearCount: Int?) -> String {
 /// The text to paste into CLAUDE.md so Claude Code adds to the list.
 func claudeInstructions(cliPath: String) -> String {
     tr("""
-    ## To-do list (todobar)
+    ## To-do list (shuin)
     My to-do list is shown in the macOS menu bar. Use this command to keep it current:
     - Add: `\(cliPath) add --from claude "what to do"` (`--top` to make it the next one, `--due "12/20 15:00"` for a deadline)
     - See: `\(cliPath) list`
@@ -269,7 +269,7 @@ func claudeInstructions(cliPath: String) -> String {
     When you find something I should do later (a follow-up, a check, something waiting on me), add it.
     Keep each item short, one line, and say what to do. Add a deadline only when there is a real one.
     """, """
-    ## ToDo（todobar）
+    ## ToDo（shuin）
     私の ToDo は Mac のメニューバーに出ています。次のコマンドで更新してください。
     - 足す: `\(cliPath) add --from claude "やること"`（次にやるものは `--top`、期限は `--due "12/20 15:00"`）
     - 見る: `\(cliPath) list`
@@ -637,7 +637,7 @@ enum Command: CaseIterable, Equatable {
         case .accessibility: return tr("Open with ⌘⇧ alone (allow Accessibility)", "⌘⇧ だけで開く（アクセシビリティを許可）")
         case .toggleMenuBar: return tr("Show in menu bar: on / off", "メニューバーにも出す：オン・オフ")
         case .toggleLogin: return tr("Launch at login: on / off", "ログイン時に起動：オン・オフ")
-        case .quit: return tr("Quit TodoBar", "TodoBar を終了")
+        case .quit: return tr("Quit Shuin", "Shuin を終了")
         }
     }
 

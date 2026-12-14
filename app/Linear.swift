@@ -1,6 +1,6 @@
 // Linear: show the issues assigned to you, next to the to-dos.
 // Uses a personal API key (Linear → Settings → Security & access → Personal API keys), kept in the
-// login keychain and sent only to api.linear.app. Read-only: todobar never changes anything in Linear.
+// login keychain and sent only to api.linear.app. Read-only: shuin never changes anything in Linear.
 import Foundation
 import Security
 
@@ -40,7 +40,9 @@ enum LinearError: Error, Equatable {
 
 enum Linear {
     static let endpoint = URL(string: "https://api.linear.app/graphql")!
-    static let keychainService = "com.github.hina-kura49.todobar.linear"
+    static let keychainService = "com.github.hina-kura49.shuin.linear"
+    /// Where the key was kept when the app was called TodoBar; read once and moved over.
+    static let oldKeychainService = "com.github.hina-kura49.todobar.linear"
     static let activeCycleOnlyKey = "linearActiveCycleOnly"
 
     /// The GraphQL query: open issues assigned to me (not done, not canceled, not in triage or backlog).
@@ -94,7 +96,17 @@ enum Linear {
     // MARK: keychain
 
     static func loadKey() -> String? {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: keychainService,
+        if let k = read(keychainService) { return k }
+        // a key saved by TodoBar: move it to Shuin's name
+        guard let old = read(oldKeychainService) else { return nil }
+        if saveKey(old) {
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: oldKeychainService] as CFDictionary)
+        }
+        return old
+    }
+
+    private static func read(_ service: String) -> String? {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                 kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         var out: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }

@@ -6,15 +6,15 @@ struct Env {
 
 impl Env {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("todobar-cli-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("shuin-cli-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         Env { dir }
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_todobar"))
+        Command::new(env!("CARGO_BIN_EXE_shuin"))
             .args(args)
-            .env("TODOBAR_DIR", &self.dir)
+            .env("SHUIN_DIR", &self.dir)
             .output()
             .unwrap()
     }
@@ -82,9 +82,9 @@ fn parallel_adds_keep_every_item() {
         .map(|i| {
             let dir = e.dir.clone();
             std::thread::spawn(move || {
-                Command::new(env!("CARGO_BIN_EXE_todobar"))
+                Command::new(env!("CARGO_BIN_EXE_shuin"))
                     .args(["add", &format!("item {i}")])
-                    .env("TODOBAR_DIR", dir)
+                    .env("SHUIN_DIR", dir)
                     .status()
                     .unwrap()
             })

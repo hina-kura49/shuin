@@ -1,4 +1,4 @@
-// The launcher window: a find input at the top, a board below (the columns of `todobar status`, then
+// The launcher window: a find input at the top, a board below (the columns of `shuin status`, then
 // Linear), and a bar of keys at the bottom. Everything works from the keyboard: h/j/k/l move between
 // cards, Space grabs a card (then h/j/k/l carry it), Enter opens it (title, details, deadline), x
 // finishes, d sets the deadline, n writes a new card in the column, t moves to the top, ⌫ twice
@@ -119,7 +119,7 @@ final class AppModel: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async { [cliPath] in
             let r = runCLI(cliPath, spaceArgs(space) + args)
             DispatchQueue.main.async {
-                self.lastError = r.ok ? nil : r.err.replacingOccurrences(of: "todobar: ", with: "")
+                self.lastError = r.ok ? nil : r.err.replacingOccurrences(of: "shuin: ", with: "")
                 then?(r.ok)
                 self.refresh()
             }
@@ -447,7 +447,7 @@ final class AppModel: ObservableObject {
             let id = addedID(r.out)
             if r.ok, let move, let id { _ = runCLI(cliPath, sp + ["move", String(id), move]) }
             DispatchQueue.main.async {
-                self.lastError = r.ok ? nil : r.err.replacingOccurrences(of: "todobar: ", with: "")
+                self.lastError = r.ok ? nil : r.err.replacingOccurrences(of: "shuin: ", with: "")
                 if r.ok {
                     self.draft = ""
                     self.focus = .list
@@ -518,7 +518,7 @@ final class AppModel: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async { [cliPath] in
             let r = runCLI(cliPath, ["space", "add", name])
             DispatchQueue.main.async {
-                self.lastError = r.ok ? nil : r.err.replacingOccurrences(of: "todobar: ", with: "")
+                self.lastError = r.ok ? nil : r.err.replacingOccurrences(of: "shuin: ", with: "")
                 guard r.ok else { return }
                 self.draft = ""
                 if !self.spaces.contains(name) { self.spaces.append(name) }

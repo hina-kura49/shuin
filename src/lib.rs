@@ -1,6 +1,6 @@
-//! todobar: a small to-do list kept in one JSON file, shown in the macOS menu bar.
+//! shuin: a small to-do list kept in one JSON file, shown in the macOS menu bar.
 //!
-//! The list lives in `~/Library/Application Support/todobar/todos.json` (or `$TODOBAR_DIR/todos.json`).
+//! The list lives in `~/Library/Application Support/shuin/todos.json` (or `$SHUIN_DIR/todos.json`).
 //! Every change takes an exclusive lock on `todos.lock`, reads the file, changes it and writes it back
 //! through a temporary file and a rename, so several Claude Code sessions can add items at the same time.
 
@@ -351,7 +351,7 @@ impl List {
         self.statuses()
             .into_iter()
             .find(|s| s.id == key || s.name.to_lowercase() == k)
-            .ok_or_else(|| Error::Status(format!("no status '{key}' (see todobar status)")))
+            .ok_or_else(|| Error::Status(format!("no status '{key}' (see shuin status)")))
     }
 
     /// Put a to-do in a column. Moving into a Done status finishes it; out of one reopens it.
@@ -633,13 +633,23 @@ pub fn spaces(base: &Path) -> Vec<String> {
 
 /// Where the list lives.
 pub fn data_dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("TODOBAR_DIR").filter(|d| !d.is_empty()) {
-        return PathBuf::from(d);
+    // SHUIN_DIR (TODOBAR_DIR still works: the app was called TodoBar before)
+    for var in ["SHUIN_DIR", "TODOBAR_DIR"] {
+        if let Some(d) = std::env::var_os(var).filter(|d| !d.is_empty()) {
+            return PathBuf::from(d);
+        }
     }
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
-    home.join("Library/Application Support/todobar")
+    let support = home.join("Library/Application Support");
+    let dir = support.join("shuin");
+    // move the list over from the TodoBar days, once
+    let old = support.join("todobar");
+    if !dir.exists() && old.is_dir() {
+        let _ = fs::rename(&old, &dir);
+    }
+    dir
 }
 
 pub struct Store {
@@ -862,7 +872,7 @@ mod tests {
 
     #[test]
     fn workspaces() {
-        let dir = std::env::temp_dir().join(format!("todobar-spaces-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("shuin-spaces-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         assert_eq!(space_dir(&dir, "main").unwrap(), dir);
@@ -954,8 +964,7 @@ mod tests {
 
     #[test]
     fn store_round_trip_and_missing_file() {
-        let dir =
-            std::env::temp_dir().join(format!("todobar-test-{}-{}", std::process::id(), now()));
+        let dir = std::env::temp_dir().join(format!("shuin-test-{}-{}", std::process::id(), now()));
         let s = Store::new(&dir);
         assert_eq!(s.load().unwrap().todos.len(), 0);
         s.update(|l| l.add("hello", false, None, 1)).unwrap();
@@ -968,8 +977,7 @@ mod tests {
 
     #[test]
     fn corrupt_file_is_an_error_not_an_empty_list() {
-        let dir =
-            std::env::temp_dir().join(format!("todobar-bad-{}-{}", std::process::id(), now()));
+        let dir = std::env::temp_dir().join(format!("shuin-bad-{}-{}", std::process::id(), now()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("todos.json"), "{not json").unwrap();
         let s = Store::new(&dir);

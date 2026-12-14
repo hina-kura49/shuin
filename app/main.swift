@@ -1,8 +1,8 @@
-// TodoBar.app: a to-do list that pops up in the middle of the screen when you tap ⌘⇧ (or press ⌃⇧T), like Raycast,
+// Shuin.app: a to-do list that pops up in the middle of the screen when you tap ⌘⇧ (or press ⌃⇧T), like Raycast,
 // and hides again with Esc or when you click elsewhere (app/Panel.swift is what it shows).
-// It runs the bundled `todobar json` every few seconds, so to-dos that Claude Code (or you, in a
-// terminal) add with `todobar add` show up right away. It can also show a count in the menu bar
-// (off by default). Every 30 seconds it asks `todobar remind` for deadlines that have come and
+// It runs the bundled `shuin json` every few seconds, so to-dos that Claude Code (or you, in a
+// terminal) add with `shuin add` show up right away. It can also show a count in the menu bar
+// (off by default). Every 30 seconds it asks `shuin remind` for deadlines that have come and
 // shows a notification for each.
 import AppKit
 import ApplicationServices
@@ -19,10 +19,10 @@ let loginAskedKey = "loginItemRegistered"
 let menuBarKey = "showMenuBarItem"
 let welcomedKey = "launcherWelcomed"
 let accessibilityAskedKey = "accessibilityAsked"
-/// Read with: log show --last 10m --predicate 'subsystem == "com.github.hina-kura49.todobar"'
-let logger = Logger(subsystem: "com.github.hina-kura49.todobar", category: "app")
+/// Read with: log show --last 10m --predicate 'subsystem == "com.github.hina-kura49.shuin"'
+let logger = Logger(subsystem: "com.github.hina-kura49.shuin", category: "app")
 
-/// A borderless floating window that can take keys without making TodoBar the active app,
+/// A borderless floating window that can take keys without making Shuin the active app,
 /// so the app you were in stays in front behind it (as Raycast does).
 final class LauncherPanel: NSPanel {
     init(content: NSView) {
@@ -117,8 +117,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         // shown in the menu bar unless turned off (⌘K → menu bar)
         UserDefaults.standard.register(defaults: [menuBarKey: true])
         installEditMenu()
-        let cliPath = Bundle.main.url(forAuxiliaryExecutable: "todobar-cli")?.path
-            ?? (NSHomeDirectory() + "/.cargo/bin/todobar")
+        let cliPath = Bundle.main.url(forAuxiliaryExecutable: "shuin-cli")?.path
+            ?? (NSHomeDirectory() + "/.cargo/bin/shuin")
         model = AppModel(cliPath: cliPath)
         model.onChange = { [weak self] in self?.updateTitle() }
         model.close = { [weak self] in self?.hidePanel() }
@@ -212,7 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
                 it.button?.target = self
                 it.button?.action = #selector(statusItemClicked)
                 it.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
-                it.button?.toolTip = tr("TodoBar (⌘⇧ or ⌃⇧T). Right-click for settings.", "TodoBar（⌘⇧ か ⌃⇧T）。右クリックで設定")
+                it.button?.toolTip = tr("Shuin (⌘⇧ or ⌃⇧T). Right-click for settings.", "Shuin（⌘⇧ か ⌃⇧T）。右クリックで設定")
                 item = it
             }
             item?.button?.title = ""
@@ -243,7 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
                 i.representedObject = open
                 m.addItem(i)
             }
-            add(tr("Open TodoBar", "TodoBar を開く")) { self.showPanel() }
+            add(tr("Open Shuin", "Shuin を開く")) { self.showPanel() }
             add(tr("New to-do", "新しく作る")) { self.showPanel(); self.model.startNew() }
             m.addItem(.separator())
             add(tr("Statuses…", "ステータスの設定…")) { self.showPanel(); self.model.openSettings() }
@@ -251,7 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             add(tr("Linear…", "Linear の設定…")) { self.run(.linear) }
             add(tr("All commands…", "コマンドの一覧…")) { self.showPanel(); self.model.openPalette() }
             m.addItem(.separator())
-            add(tr("Quit TodoBar", "TodoBar を終了")) { NSApp.terminate(nil) }
+            add(tr("Quit Shuin", "Shuin を終了")) { NSApp.terminate(nil) }
             item?.menu = m
             item?.button?.performClick(nil)
             item?.menu = nil
@@ -273,7 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         model.refreshLinear()
         model.opened()
         panel.placeOnActiveScreen()
-        // Bring TodoBar forward so the window surely gets the keys (h/j/k/l); hiding gives the
+        // Bring Shuin forward so the window surely gets the keys (h/j/k/l); hiding gives the
         // previous app its place back.
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
@@ -364,7 +364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         let appItem = NSMenuItem()
         main.addItem(appItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: tr("Quit TodoBar", "TodoBar を終了"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: tr("Quit Shuin", "Shuin を終了"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         let editItem = NSMenuItem()
         main.addItem(editItem)
@@ -431,7 +431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         let esc = { (s: String) in s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        p.arguments = ["-e", "display notification \"\(esc(t.text))\" with title \"TodoBar\" subtitle \"\(esc(tr("Deadline", "期限")))\""]
+        p.arguments = ["-e", "display notification \"\(esc(t.text))\" with title \"Shuin\" subtitle \"\(esc(tr("Deadline", "期限")))\""]
         try? p.run()
     }
 
@@ -448,8 +448,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         let alert = NSAlert()
         alert.messageText = tr("Connect Linear", "Linear をつなぐ")
         alert.informativeText = tr(
-            "Paste a personal API key (Linear → Settings → Security & access → Personal API keys). It is kept in your keychain and sent only to api.linear.app. TodoBar only reads your assigned issues.",
-            "個人の API キーを貼ってください（Linear → Settings → Security & access → Personal API keys）。キーはキーチェーンに保管し、api.linear.app にだけ送ります。TodoBar はあなたの担当の課題を読むだけで、Linear を書き換えません。")
+            "Paste a personal API key (Linear → Settings → Security & access → Personal API keys). It is kept in your keychain and sent only to api.linear.app. Shuin only reads your assigned issues.",
+            "個人の API キーを貼ってください（Linear → Settings → Security & access → Personal API keys）。キーはキーチェーンに保管し、api.linear.app にだけ送ります。Shuin はあなたの担当の課題を読むだけで、Linear を書き換えません。")
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 28, width: 320, height: 24))
         field.placeholderString = Linear.loadKey() == nil ? "lin_api_…" : tr("(saved — paste to replace)", "（保存済み・貼ると入れ替え）")
         let cycle = NSButton(checkboxWithTitle: tr("Only the current cycle", "今のサイクルだけ"), target: nil, action: nil)

@@ -1,57 +1,57 @@
-use std::process::ExitCode;
-use todobar::due::{self, Now, Repeat};
-use todobar::{
+use shuin::due::{self, Now, Repeat};
+use shuin::{
     Error, Kind, List, MAIN_SPACE, Store, Todo, data_dir, now, parse_priority, priority_name,
     space_dir, space_name, spaces,
 };
+use std::process::ExitCode;
 
 const HELP: &str = "\
-todobar - a to-do list in the macOS menu bar
+shuin - a to-do list in the macOS menu bar
 
 Usage (add --space NAME before the command to use another workspace; main by default):
-  todobar add [--top] [--due WHEN] [--priority P] [--repeat R] [--from NAME] TEXT...
+  shuin add [--top] [--due WHEN] [--priority P] [--repeat R] [--from NAME] TEXT...
                                                add a to-do (--top: make it the next one)
-  todobar list [--all] [--json]                show open to-dos (--all: finished ones too)
-  todobar done ID...                           mark as done
-  todobar undo ID...                           mark as not done
-  todobar start ID...                          move to In progress
-  todobar stop ID...                           move back to To do
-  todobar move ID STATUS                       put it in a column (a status id or name)
-  todobar edit ID TEXT...                      change the text
-  todobar note ID [TEXT...]                    set the details (several lines are fine;
+  shuin list [--all] [--json]                show open to-dos (--all: finished ones too)
+  shuin done ID...                           mark as done
+  shuin undo ID...                           mark as not done
+  shuin start ID...                          move to In progress
+  shuin stop ID...                           move back to To do
+  shuin move ID STATUS                       put it in a column (a status id or name)
+  shuin edit ID TEXT...                      change the text
+  shuin note ID [TEXT...]                    set the details (several lines are fine;
                                                no TEXT removes them)
-  todobar due ID WHEN                          set the deadline (WHEN: none to remove it)
-  todobar priority ID P                        set how urgent: urgent, high, medium, low or none
-  todobar repeat ID R                          repeat it: daily, weekdays, weekly, monthly,
+  shuin due ID WHEN                          set the deadline (WHEN: none to remove it)
+  shuin priority ID P                        set how urgent: urgent, high, medium, low or none
+  shuin repeat ID R                          repeat it: daily, weekdays, weekly, monthly,
                                                every:3 (every 3 days) or none. Finishing it adds the next one
-  todobar top ID                               move to the top (the next one)
-  todobar swap ID OTHER                        swap the places of two to-dos
-  todobar rm ID...                             delete
-  todobar clear                                delete every finished to-do
-  todobar show                                 print the menu bar text
-  todobar json                                 print the menu bar text and every to-do as JSON
-  todobar remind                               print (as JSON) the to-dos whose reminder is due now,
+  shuin top ID                               move to the top (the next one)
+  shuin swap ID OTHER                        swap the places of two to-dos
+  shuin rm ID...                             delete
+  shuin clear                                delete every finished to-do
+  shuin show                                 print the menu bar text
+  shuin json                                 print the menu bar text and every to-do as JSON
+  shuin remind                               print (as JSON) the to-dos whose reminder is due now,
                                                and mark them as reminded
-  todobar path                                 print where the list is saved
+  shuin path                                 print where the list is saved
 
-  todobar space                                list the workspaces (separate boards)
-  todobar space add NAME                       add a workspace
-  todobar space rename NAME NEW                rename a workspace
-  todobar space rm NAME [--force]              remove a workspace (--force: with its to-dos)
+  shuin space                                list the workspaces (separate boards)
+  shuin space add NAME                       add a workspace
+  shuin space rename NAME NEW                rename a workspace
+  shuin space rm NAME [--force]              remove a workspace (--force: with its to-dos)
 
-  todobar status                               list the board's columns
-  todobar status add NAME [--kind todo|started|done]
+  shuin status                               list the board's columns
+  shuin status add NAME [--kind todo|started|done]
                                                add a column (default kind: started)
-  todobar status rename STATUS NAME            rename a column
-  todobar status rm STATUS                     remove a column (its to-dos move to one of the
+  shuin status rename STATUS NAME            rename a column
+  shuin status rm STATUS                     remove a column (its to-dos move to one of the
                                                same kind)
-  todobar status left|right STATUS             move a column
-  todobar status kind STATUS todo|started|done change what a column means
+  shuin status left|right STATUS             move a column
+  shuin status kind STATUS todo|started|done change what a column means
 
 WHEN is a date, a time or both: 2026-12-20 15:00, 12/20, tomorrow 9:00, fri, +3d, 15:00,
 or in Japanese: 明日 15時, 金曜, 12月20日. A deadline without a time is reminded at 9:00 that day.
 
-The list is saved in ~/Library/Application Support/todobar/todos.json (set TODOBAR_DIR to change it).
+The list is saved in ~/Library/Application Support/shuin/todos.json (set SHUIN_DIR to change it).
 ";
 
 fn main() -> ExitCode {
@@ -64,17 +64,22 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("todobar: {e}");
+            eprintln!("shuin: {e}");
             ExitCode::FAILURE
         }
     }
 }
 
 fn run(args: &[String]) -> Result<String, String> {
-    // --space NAME (before the command) or TODOBAR_SPACE picks the workspace; main by default
+    // --space NAME (before the command) or SHUIN_SPACE picks the workspace; main by default
     let (space, args) = match args {
         [flag, name, rest @ ..] if flag == "--space" => (name.clone(), rest),
-        _ => (std::env::var("TODOBAR_SPACE").unwrap_or_default(), args),
+        _ => (
+            std::env::var("SHUIN_SPACE")
+                .or_else(|_| std::env::var("TODOBAR_SPACE"))
+                .unwrap_or_default(),
+            args,
+        ),
     };
     let base = data_dir();
     let store = Store::new(space_dir(&base, &space).map_err(|e| e.to_string())?);
@@ -133,12 +138,12 @@ fn run(args: &[String]) -> Result<String, String> {
                 .map_err(s)?;
             Ok(format!(
                 "added #{id}: {}{}",
-                todobar::clean(&text),
+                shuin::clean(&text),
                 due_suffix(due)
             ))
         }
         "due" => {
-            let (id, when) = rest.split_first().ok_or("usage: todobar due ID WHEN")?;
+            let (id, when) = rest.split_first().ok_or("usage: shuin due ID WHEN")?;
             let id = parse_id(id)?;
             let due = due::parse(&when.join(" "), Now::local())?;
             store.update(|l| l.set_due(id, due)).map_err(s)?;
@@ -150,7 +155,7 @@ fn run(args: &[String]) -> Result<String, String> {
         "repeat" => {
             let [id, rule @ ..] = rest else {
                 return Err(
-                    "usage: todobar repeat ID daily|weekdays|weekly|monthly|\"every 3 days\"|none"
+                    "usage: shuin repeat ID daily|weekdays|weekly|monthly|\"every 3 days\"|none"
                         .into(),
                 );
             };
@@ -164,7 +169,7 @@ fn run(args: &[String]) -> Result<String, String> {
         }
         "priority" | "prio" => {
             let [id, p] = rest else {
-                return Err("usage: todobar priority ID urgent|high|medium|low|none".into());
+                return Err("usage: shuin priority ID urgent|high|medium|low|none".into());
             };
             let id = parse_id(id)?;
             let p = parse_priority(p).ok_or(format!("'{p}' is not a priority"))?;
@@ -244,7 +249,7 @@ fn run(args: &[String]) -> Result<String, String> {
         }
         "move" => {
             let [id, key @ ..] = rest else {
-                return Err("usage: todobar move ID STATUS".into());
+                return Err("usage: shuin move ID STATUS".into());
             };
             let id = parse_id(id)?;
             let st = store
@@ -253,9 +258,7 @@ fn run(args: &[String]) -> Result<String, String> {
             Ok(format!("moved #{id} to {}", st.name))
         }
         "note" => {
-            let (id, text) = rest
-                .split_first()
-                .ok_or("usage: todobar note ID [TEXT...]")?;
+            let (id, text) = rest.split_first().ok_or("usage: shuin note ID [TEXT...]")?;
             let id = parse_id(id)?;
             let text = text
                 .strip_prefix(&["--".to_string()][..])
@@ -271,7 +274,7 @@ fn run(args: &[String]) -> Result<String, String> {
         "status" | "statuses" => status_cmd(&store, rest),
         "space" | "spaces" => space_cmd(&base, rest),
         "edit" => {
-            let (id, text) = rest.split_first().ok_or("usage: todobar edit ID TEXT...")?;
+            let (id, text) = rest.split_first().ok_or("usage: shuin edit ID TEXT...")?;
             let id = parse_id(id)?;
             let text = text
                 .strip_prefix(&["--".to_string()][..])
@@ -291,7 +294,7 @@ fn run(args: &[String]) -> Result<String, String> {
         "swap" => {
             let ids = ids(rest)?;
             let [a, b] = ids[..] else {
-                return Err("usage: todobar swap ID OTHER".into());
+                return Err("usage: shuin swap ID OTHER".into());
             };
             store.update(|l| l.swap(a, b)).map_err(s)?;
             Ok(format!("swapped #{a} and #{b}"))
@@ -314,14 +317,14 @@ fn run(args: &[String]) -> Result<String, String> {
         }
         "path" => Ok(store.file().display().to_string()),
         "help" | "-h" | "--help" => Ok(HELP.trim_end().to_string()),
-        "version" | "-V" | "--version" => Ok(format!("todobar {}", env!("CARGO_PKG_VERSION"))),
-        other => Err(format!("unknown command '{other}' (see todobar help)")),
+        "version" | "-V" | "--version" => Ok(format!("shuin {}", env!("CARGO_PKG_VERSION"))),
+        other => Err(format!("unknown command '{other}' (see shuin help)")),
     }
 }
 
 fn space_cmd(base: &std::path::Path, rest: &[String]) -> Result<String, String> {
     let s = |e: Error| e.to_string();
-    let usage = "usage: todobar space [add NAME | rename NAME NEW | rm NAME]";
+    let usage = "usage: shuin space [add NAME | rename NAME NEW | rm NAME]";
     match rest {
         [] => Ok(spaces(base).join("\n")),
         [cmd, name @ ..] if cmd == "add" && !name.is_empty() => {
@@ -371,7 +374,7 @@ fn space_cmd(base: &std::path::Path, rest: &[String]) -> Result<String, String> 
 
 fn status_cmd(store: &Store, rest: &[String]) -> Result<String, String> {
     let s = |e: Error| e.to_string();
-    let usage = "usage: todobar status [add NAME [--kind KIND] | rename STATUS NAME | rm STATUS | left STATUS | right STATUS | kind STATUS KIND]";
+    let usage = "usage: shuin status [add NAME [--kind KIND] | rename STATUS NAME | rm STATUS | left STATUS | right STATUS | kind STATUS KIND]";
     let Some((sub, args)) = rest.split_first() else {
         let list = store.load().map_err(s)?;
         return Ok(list
@@ -491,7 +494,7 @@ fn parse_id(a: &str) -> Result<u64, String> {
 
 fn ids(args: &[String]) -> Result<Vec<u64>, String> {
     if args.is_empty() {
-        return Err("give at least one to-do ID (see todobar list)".into());
+        return Err("give at least one to-do ID (see shuin list)".into());
     }
     args.iter().map(|a| parse_id(a)).collect()
 }

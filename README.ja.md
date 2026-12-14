@@ -1,34 +1,34 @@
-# todobar
+# Shuin（朱印）
 
 [English](README.md)
 
-キーボードだけで使える Mac の ToDo です。自分でも、Claude Code からも足せます。
+キーボードだけで使える Mac の ToDo のボードです。黒と朱色。自分でも、Claude Code からも足せます。名前の Shuin（朱印）は、終えたものに押す赤い判から。
 
 どこからでも **Command と Shift だけを押して離す**（または **⌃⇧T**）と、Raycast のように画面の真ん中に窓が出ます。操作はすべてキーボードで、Esc でしまいます。
 
 - `n` で今いる列に新しいカードを書けます（進行中なら始めた状態で）。最後に `@明日 9時` と書くと期限になります（`12/20 15:00`・`金曜`・`+3d` なども可）。
-- Linear のようなボード（やること・進行中・終えたもの・Linear）。`h` `j` `k` `l` でカードを移動、`Space` でつかんで `h` `j` `k` `l` で運ぶ、`f` で探す、`Enter` でカードを開く、`x` で完了、`d` で期限、`t` で一番上へ、`⌫⌫` で消す。
+- Linear のようなボード。ステータスは自分で決められ（`⌘,`）、説明・緊急度・繰り返し・並び替え（`s`）・ワークスペース（`w`、`⇧Space` で新しく）もあります。`h` `j` `k` `l` でカードを移動、`Space` でつかんで `h` `j` `k` `l` で運ぶ、`f` で探す、`Enter` でカードを開く、`x` で完了、`d` で期限、`t` で一番上へ、`⌫⌫` で消す。
 - `⌘K`（または `:`）でコマンドの一覧。Linear・設定・終了などはここから。
 - 期限切れには印が付き、期限が来ると通知します（時刻のない期限は当日 9:00）。
 - 自分の担当の Linear の課題も出せます（任意・読むだけ）。
-- 白黒とアクセントの色 1 つ。明るい画面・暗い画面の両方に対応。
+- 90% の黒に、朱色をひとつだけ。
 
 Command と Shift だけで開くには、Mac の「アクセシビリティ」の許可が要ります（初めて起動したときに聞きます）。⌃⇧T は許可なしで使えます。メニューバーの件数の表示は任意です（⌘K →「メニューバーにも出す」）。
 
 ## なぜ
 
 Claude Code は作業を終えたとき、「あとで確かめて」「返事を送って」「明日の続き」など、こちらがやることを残しがちです。
-それは画面の上に流れて忘れます。todobar は、それを目に入る場所に置くコマンドを Claude Code に渡します。
+それは画面の上に流れて忘れます。shuin は、それを目に入る場所に置くコマンドを Claude Code に渡します。
 
 ## 入れ方
 
 macOS 13 以降、Rust と Xcode Command Line Tools が要ります。
 
 ```sh
-git clone https://github.com/hina-kura49/todobar
-cd todobar
-./app/build.sh --install     # TodoBar.app を作り、/Applications に入れて起動
-cargo install --path .       # 任意: ~/.cargo/bin に todobar コマンドを入れる
+git clone https://github.com/hina-kura49/shuin
+cd shuin
+./app/build.sh --install     # Shuin.app を作り、/Applications に入れて起動
+cargo install --path .       # 任意: ~/.cargo/bin に shuin コマンドを入れる
 ```
 
 ログイン時に自動で起動します（メニューから切れます）。
@@ -39,7 +39,7 @@ cargo install --path .       # 任意: ~/.cargo/bin に todobar コマンドを�
 すると Claude Code は、こちらがやることを見つけたときに次のように足します。
 
 ```sh
-todobar add --from claude "昼のあとで staging の反映を確かめる"
+shuin add --from claude "昼のあとで staging の反映を確かめる"
 ```
 
 ## キーボード
@@ -82,26 +82,26 @@ Command と Shift だけを押して離すか、**⌃⇧T** で開きます。�
 
 | コマンド | すること |
 | --- | --- |
-| `todobar add [--top] [--due 期限] [--from 名前] 文...` | 足す（`--top` で次にやるものに） |
-| `todobar due 番号 期限` | 期限を決める（`none` で外す） |
-| `todobar priority 番号 urgent\|high\|medium\|low\|none` | 緊急度 |
-| `todobar note 番号 文...` | 説明（文が無ければ消す） |
-| `todobar move 番号 列` | 列を移す（列の id か名前） |
-| `todobar repeat 番号 毎日\|平日\|毎週\|毎月\|every:3\|none` | 繰り返し（`add --repeat` でも）。終えると次の回を足す |
-| `todobar space` | ワークスペースの一覧。`add 名前`・`rename 名前 新しい名前`・`rm 名前 [--force]`。ほかのコマンドの前に `--space 名前` を付けると、そのワークスペースで動く |
-| `todobar status` | 列の一覧。`add 名前 [--kind todo\|started\|done]`・`rename`・`rm`・`left`・`right`・`kind` |
-| `todobar list [--all] [--json]` | 残りを出す（`--all` で終えたものも） |
-| `todobar done 番号...` / `undo 番号...` | 完了 / 戻す |
-| `todobar edit 番号 文...` | 書き直す |
-| `todobar top 番号` | 一番上へ |
-| `todobar rm 番号...` | 消す |
-| `todobar clear` | 終えたものをまとめて消す |
-| `todobar show` | メニューバーの文を出す |
-| `todobar json` | すべてを JSON で出す（期限の状態 `overdue`・`today`・`soon`・`later` つき） |
-| `todobar remind` | 知らせる時刻が来たものを出し、知らせ済みにする |
-| `todobar path` | 保存先を出す |
+| `shuin add [--top] [--due 期限] [--from 名前] 文...` | 足す（`--top` で次にやるものに） |
+| `shuin due 番号 期限` | 期限を決める（`none` で外す） |
+| `shuin priority 番号 urgent\|high\|medium\|low\|none` | 緊急度 |
+| `shuin note 番号 文...` | 説明（文が無ければ消す） |
+| `shuin move 番号 列` | 列を移す（列の id か名前） |
+| `shuin repeat 番号 毎日\|平日\|毎週\|毎月\|every:3\|none` | 繰り返し（`add --repeat` でも）。終えると次の回を足す |
+| `shuin space` | ワークスペースの一覧。`add 名前`・`rename 名前 新しい名前`・`rm 名前 [--force]`。ほかのコマンドの前に `--space 名前` を付けると、そのワークスペースで動く |
+| `shuin status` | 列の一覧。`add 名前 [--kind todo\|started\|done]`・`rename`・`rm`・`left`・`right`・`kind` |
+| `shuin list [--all] [--json]` | 残りを出す（`--all` で終えたものも） |
+| `shuin done 番号...` / `undo 番号...` | 完了 / 戻す |
+| `shuin edit 番号 文...` | 書き直す |
+| `shuin top 番号` | 一番上へ |
+| `shuin rm 番号...` | 消す |
+| `shuin clear` | 終えたものをまとめて消す |
+| `shuin show` | メニューバーの文を出す |
+| `shuin json` | すべてを JSON で出す（期限の状態 `overdue`・`today`・`soon`・`later` つき） |
+| `shuin remind` | 知らせる時刻が来たものを出し、知らせ済みにする |
+| `shuin path` | 保存先を出す |
 
-一覧は JSON のファイル 1 つ（`~/Library/Application Support/todobar/todos.json`、`TODOBAR_DIR` で変えられます）です。
+一覧は JSON のファイル 1 つ（`~/Library/Application Support/shuin/todos.json`、`SHUIN_DIR` で変えられます）です。
 書き換えるたびにファイルに鍵をかけるので、複数の Claude Code のセッションから同時に足せます。
 ネットワークには何も送りません。
 

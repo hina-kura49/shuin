@@ -1,4 +1,4 @@
-// Tests for the Foundation-only parts of TodoBar.app. Run with ./app/test.sh
+// Tests for the Foundation-only parts of Shuin.app. Run with ./app/test.sh
 import Foundation
 
 var failures = 0
@@ -68,7 +68,7 @@ check(Linear.parse(Data(authErr.utf8)) == .failure(.badKey), "bad key")
 check(Linear.query(activeCycleOnly: true).contains("isActive"), "cycle filter")
 check(!Linear.query(activeCycleOnly: false).contains("cycle"), "no cycle filter")
 
-check(claudeInstructions(cliPath: "/x/todobar").contains("/x/todobar add --from claude"), "instructions use the path")
+check(claudeInstructions(cliPath: "/x/shuin").contains("/x/shuin add --from claude"), "instructions use the path")
 
 // board
 let cols: [[NavItem]] = [[.todo(1), .todo(2), .todo(3)], [], [.done(9)], [.linear("A"), .linear("B")]]
