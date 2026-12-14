@@ -38,7 +38,7 @@ cargo install --path .       # 任意: ~/.cargo/bin に shuin コマンドを入
 ## Claude Code に足してもらう
 
 コマンドの一覧（⌘K）の **Claude Code 向けの指示をコピー** を選び、`CLAUDE.md`（例: `~/.claude/CLAUDE.md`）に貼ります。
-指示には「最初に一度 `shuin guide` を読む」とあり、AI 向けの短い説明（説明・緊急度・繰り返し・列・ワークスペースの使い方）が出ます。リポジトリにも `AGENTS.md` があります。
+指示には「最初に一度 `shuin guide` を読む」とあり、AI 向けの短い説明（説明・緊急度・繰り返し・列・ワークスペースの使い方）が出ます。
 すると Claude Code は、こちらがやることを見つけたときに次のように足します。
 
 ```sh

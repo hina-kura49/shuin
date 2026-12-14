@@ -38,7 +38,7 @@ Shuin starts at login (turn it off from the menu).
 ## Let Claude Code add to-dos
 
 Choose **Copy instructions for Claude Code** in the command palette (⌘K) and paste the text into your `CLAUDE.md` (for example `~/.claude/CLAUDE.md`).
-The instructions tell it to run `shuin guide` once: a short guide written for AI agents (details, priority, repeats, columns, workspaces). The repository also has an `AGENTS.md`.
+The instructions tell it to run `shuin guide` once: a short guide written for AI agents (details, priority, repeats, columns, workspaces).
 Claude Code will then run commands like this when it finds something for you to do:
 
 ```sh
