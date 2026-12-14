@@ -312,26 +312,26 @@ func matchesQuery(_ text: String, _ query: String) -> Bool {
     return words.allSatisfy { t.contains($0) }
 }
 
-// MARK: - Opening with ⌃⇧ alone
+// MARK: - Opening with ⌘⇧ alone
 
-/// Recognizes a tap of Control+Shift on their own: both pressed, nothing else typed, both let go
-/// within `maxSeconds`. Pressing them as part of a shortcut (⌃⇧T, ⌃⇧⌘4 …) does not count.
+/// Recognizes a tap of Command+Shift on their own: both pressed, nothing else typed, both let go
+/// within `maxSeconds`. Pressing them as part of a shortcut (⌘⇧4, ⌘⇧T …) does not count.
 struct ModifierTap {
     static let maxSeconds = 0.8
     private var armedAt: Double?
 
     /// Feed every change of the modifier keys. Returns true when the tap is complete.
-    mutating func flagsChanged(control: Bool, shift: Bool, other: Bool, at time: Double) -> Bool {
-        if control && shift && !other {
+    mutating func flagsChanged(command: Bool, shift: Bool, other: Bool, at time: Double) -> Bool {
+        if command && shift && !other {
             if armedAt == nil { armedAt = time }
             return false
         }
-        if !control && !shift && !other, let start = armedAt {
+        if !command && !shift && !other, let start = armedAt {
             armedAt = nil
             return time - start <= Self.maxSeconds
         }
         // only one of them is still held: keep waiting for the other to be let go
-        if (control != shift) && !other { return false }
+        if (command != shift) && !other { return false }
         armedAt = nil
         return false
     }
@@ -354,7 +354,7 @@ enum Command: CaseIterable, Equatable {
         case .linear: return tr("Linear settings (API key, current cycle)", "Linear の設定（API キー・今のサイクル）")
         case .copyInstructions: return tr("Copy instructions for Claude Code", "Claude Code 向けの指示をコピー")
         case .revealFile: return tr("Show the list file in Finder", "一覧のファイルを Finder で見る")
-        case .accessibility: return tr("Open with ⌃⇧ alone (allow Accessibility)", "⌃⇧ だけで開く（アクセシビリティを許可）")
+        case .accessibility: return tr("Open with ⌘⇧ alone (allow Accessibility)", "⌘⇧ だけで開く（アクセシビリティを許可）")
         case .toggleMenuBar: return tr("Show in menu bar: on / off", "メニューバーにも出す：オン・オフ")
         case .toggleLogin: return tr("Launch at login: on / off", "ログイン時に起動：オン・オフ")
         case .quit: return tr("Quit TodoBar", "TodoBar を終了")

@@ -1,4 +1,4 @@
-// TodoBar.app: a to-do list that pops up in the middle of the screen with ⌃⇧T, like Raycast,
+// TodoBar.app: a to-do list that pops up in the middle of the screen when you tap ⌘⇧ (or press ⌃⇧T), like Raycast,
 // and hides again with Esc or when you click elsewhere (app/Panel.swift is what it shows).
 // It runs the bundled `todobar json` every few seconds, so to-dos that Claude Code (or you, in a
 // terminal) add with `todobar add` show up right away. It can also show a count in the menu bar
@@ -232,20 +232,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         hidePanel()
     }
 
-    // MARK: ⌃⇧ alone
+    // MARK: ⌘⇧ alone
 
-    /// Feed a key event to the ⌃⇧ tap recognizer. Returns true when it was a flags change (already handled).
+    /// Feed a key event to the ⌘⇧ tap recognizer. Returns true when it was a flags change (already handled).
     private func feedTap(_ e: NSEvent) -> Bool {
         if e.type == .keyDown { tap.keyDown(); return false }
         let f = e.modifierFlags
-        let fire = tap.flagsChanged(control: f.contains(.control), shift: f.contains(.shift),
-                                    other: !f.intersection([.command, .option, .capsLock, .function]).isEmpty,
+        let fire = tap.flagsChanged(command: f.contains(.command), shift: f.contains(.shift),
+                                    other: !f.intersection([.control, .option, .capsLock, .function]).isEmpty,
                                     at: e.timestamp)
         if fire { DispatchQueue.main.async { self.togglePanel() } }
         return true
     }
 
-    /// Watching ⌃⇧ in other apps needs the Accessibility permission. Ask once, then wait for it
+    /// Watching ⌘⇧ in other apps needs the Accessibility permission. Ask once, then wait for it
     /// (a monitor made before the permission is granted never receives anything, so make it after).
     private func startModifierTap(prompt: Bool) {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: prompt] as CFDictionary

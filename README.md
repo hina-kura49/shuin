@@ -4,7 +4,7 @@
 
 A keyboard-first to-do list for macOS that you and Claude Code can both add to.
 
-Tap **Control+Shift** (on their own) or press **⌃⇧T** anywhere: a window opens in the middle of the screen, like Raycast. Everything works from the keyboard, and Esc puts it away.
+Tap **Command+Shift** (on their own) or press **⌃⇧T** anywhere: a window opens in the middle of the screen, like Raycast. Everything works from the keyboard, and Esc puts it away.
 
 - Type at the top to filter; Enter adds what you typed. `@tomorrow 9:00` at the end sets a deadline (`12/20 15:00`, `fri`, `+3d`, `明日 15時` also work).
 - `j` `k` move, `x` finishes, `d` sets a deadline, `e` edits, `t` moves to the top, `⌫⌫` deletes.
@@ -13,7 +13,7 @@ Tap **Control+Shift** (on their own) or press **⌃⇧T** anywhere: a window ope
 - Your Linear issues are listed too (optional, read-only).
 - Black and white with one accent, in light and dark mode.
 
-Tapping Control+Shift needs the Accessibility permission (TodoBar asks on first launch); ⌃⇧T works without it. The menu bar count is optional (⌘K → Show in menu bar).
+Tapping Command+Shift needs the Accessibility permission (TodoBar asks on first launch); ⌃⇧T works without it. The menu bar count is optional (⌘K → Show in menu bar).
 
 ## Why
 
@@ -44,7 +44,7 @@ todobar add --from claude "Check the staging deploy after lunch"
 
 ## Keyboard
 
-Tap Control+Shift or press **⌃⇧T** anywhere to open the window. It starts in the list:
+Tap Command+Shift or press **⌃⇧T** anywhere to open the window. It starts in the list:
 
 | Key | What it does |
 | --- | --- |
