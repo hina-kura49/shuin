@@ -1,13 +1,14 @@
 // TodoBar.app: shows the to-do list in the menu bar.
 // It runs the bundled `todobar json` every few seconds, so items that Claude Code (or you, in a
-// terminal) add with `todobar add` show up right away. The bar shows how many are left and the
-// next one; the menu lists them, and clicking one marks it done.
+// terminal) add with `todobar add` show up right away. The bar shows how many are left (and,
+// if turned on, the next one); the menu lists them, and clicking one marks it done.
 import AppKit
 import ServiceManagement
 
 let refreshSeconds: TimeInterval = 3
 let loginAskedKey = "loginItemRegistered"
 let recentDoneLimit = 5
+let showNextKey = "showNextInBar"
 
 /// Run the CLI and return its stdout, or nil when it fails.
 @discardableResult
@@ -28,7 +29,7 @@ func runCLI(_ path: String, _ args: [String]) -> String? {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var timer: Timer?
-    private var snapshot = Snapshot(bar: "☐ …", todos: [])
+    private var snapshot = Snapshot(bar: "☐", todos: [])
     private var failed = false
     let cliPath: String = {
         Bundle.main.url(forAuxiliaryExecutable: "todobar-cli")?.path
@@ -36,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        item.button?.title = snapshot.bar
+        item.button?.title = "☐"
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
@@ -71,7 +72,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         failed = false
         snapshot = snap
-        if item.button?.title != snap.bar { item.button?.title = snap.bar }
+        updateTitle()
+    }
+
+    private var showNext: Bool { UserDefaults.standard.bool(forKey: showNextKey) }
+
+    /// Short by default ("☐ 3"); with "Show Next To-Do in Menu Bar" on, the next one too.
+    private func updateTitle() {
+        let title = showNext ? snapshot.bar : snapshot.compactBar
+        if item.button?.title != title { item.button?.title = title }
     }
 
     /// Run a change in the background, then refresh.
@@ -128,6 +137,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(action(tr("Copy Instructions for Claude Code", "Claude Code 向けの指示をコピー"),
                             #selector(copyInstructions), ""))
         menu.addItem(action(tr("Show List File in Finder", "一覧のファイルを Finder で見る"), #selector(revealFile), ""))
+        let next = action(tr("Show Next To-Do in Menu Bar", "メニューバーに次の 1 件も出す"), #selector(toggleShowNext), "")
+        next.state = showNext ? .on : .off
+        menu.addItem(next)
         let login = action(tr("Launch at Login", "ログイン時に起動"), #selector(toggleLogin), "")
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
@@ -188,6 +200,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             NSWorkspace.shared.open(url.deletingLastPathComponent())
         }
+    }
+
+    @objc private func toggleShowNext() {
+        UserDefaults.standard.set(!showNext, forKey: showNextKey)
+        updateTitle()
     }
 
     @objc private func toggleLogin() {

@@ -4,7 +4,7 @@
 
 A to-do list in the macOS menu bar that you and Claude Code can both add to.
 
-The menu bar shows how many to-dos are left and the next one, for example `☐ 3 · review the PR`.
+The menu bar shows how many to-dos are left, for example `☐ 3` (turn on **Show Next To-Do in Menu Bar** to see `☐ 3 · review the PR`).
 Click it to see the list: click an item to finish it, hold ⌥ to move it to the top, and click a finished one to bring it back.
 
 ## Why

@@ -58,6 +58,12 @@ struct Snapshot: Equatable {
 
     var open: [Todo] { todos.filter { !$0.done } }
 
+    /// The short menu bar text: "☐ 3", or "☑" when nothing is left.
+    var compactBar: String {
+        let n = open.count
+        return n == 0 ? "☑" : "☐ \(n)"
+    }
+
     /// The most recently finished ones first, at most `limit`.
     func recentlyDone(limit: Int) -> [Todo] {
         Array(todos.filter(\.done).sorted { ($0.doneAt ?? 0) > ($1.doneAt ?? 0) }.prefix(limit))
