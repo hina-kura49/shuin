@@ -1572,7 +1572,7 @@ struct HelpView: View {
                     .font(.system(size: 17, weight: .semibold))
                 Text(tr("Tap ⌘⇧ (or ⌃⇧T) anywhere to open this window, and Esc to put it away. Press n to write a card; \"@tomorrow 9:00\" at the end sets a deadline.",
                         "どこからでも ⌘⇧（または ⌃⇧T）でこの窓が開き、Esc でしまえます。n でカードを書き、最後に「@明日 9時」と書くと期限になります。"))
-                    .font(.system(size: 12.5)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 12.5)).foregroundColor(.secondary).lineLimit(2)
             }
             HStack(alignment: .top, spacing: 28) {
                 ForEach(Array(helpSections.enumerated()), id: \.offset) { _, sec in
