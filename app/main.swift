@@ -42,24 +42,24 @@ final class LauncherPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = true
 
-        let blur = NSVisualEffectView()
-        blur.material = .windowBackground  // a calm, nearly solid surface that follows light / dark
-        blur.blendingMode = .behindWindow
-        blur.state = .active
-        blur.wantsLayer = true
-        blur.layer?.cornerRadius = Look.radius
-        blur.layer?.masksToBounds = true
-        blur.layer?.borderWidth = 0.5
-        blur.layer?.borderColor = NSColor.separatorColor.cgColor
+        // A plain, solid container. Not an NSVisualEffectView: content inside one is drawn "vibrant"
+        // (blended with what is behind), which made the text and colours look matte and muddy.
+        let base = NSView()
+        base.wantsLayer = true
+        base.layer?.cornerRadius = Look.radius
+        base.layer?.cornerCurve = .continuous
+        base.layer?.masksToBounds = true
+        base.layer?.borderWidth = 0.5
+        base.layer?.borderColor = NSColor.separatorColor.cgColor
         content.translatesAutoresizingMaskIntoConstraints = false
-        blur.addSubview(content)
+        base.addSubview(content)
         NSLayoutConstraint.activate([
-            content.leadingAnchor.constraint(equalTo: blur.leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: blur.trailingAnchor),
-            content.topAnchor.constraint(equalTo: blur.topAnchor),
-            content.bottomAnchor.constraint(equalTo: blur.bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: base.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: base.trailingAnchor),
+            content.topAnchor.constraint(equalTo: base.topAnchor),
+            content.bottomAnchor.constraint(equalTo: base.bottomAnchor),
         ])
-        contentView = blur
+        contentView = base
     }
 
     override var canBecomeKey: Bool { true }

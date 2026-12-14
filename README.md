@@ -94,7 +94,10 @@ Nothing is sent over the network.
 
 ```sh
 cargo test && ./app/test.sh   # Rust and Swift tests
-./app/build.sh                # target/TodoBar.app
+./app/build.sh                # target/TodoBar.app (ad-hoc signed)
+SIGN_IDENTITY="Developer ID Application: …" ./app/build.sh --install
+                              # signed with your certificate: macOS keeps the Accessibility
+                              # permission across rebuilds (an ad-hoc signature changes every build)
 ```
 
 The app runs the bundled CLI (`Contents/MacOS/todobar-cli`) every 3 seconds and on every click; all changes go through the CLI.
