@@ -89,8 +89,34 @@ check(navItems(snap, showDone: false, doneLimit: 5, linear: ["A"], showLinear: t
 check(listKey(chars: "j", keyCode: 38) == .down && listKey(chars: "", keyCode: KeyCode.up) == .up, "j and ↑")
 check(listKey(chars: "x", keyCode: 7) == .activate && listKey(chars: "\r", keyCode: KeyCode.enter) == .activate, "x and Enter")
 check(listKey(chars: "q", keyCode: 12) == nil, "unknown key")
-check(Focus.add.tabbed(back: false) == .addDue && Focus.list.tabbed(back: false) == .add, "Tab order")
-check(Focus.add.tabbed(back: true) == .list && Focus.editDue(3).tabbed(back: false) == .list, "Shift-Tab, editing")
+check(Focus.add.tabbed(back: false) == .list && Focus.list.tabbed(back: false) == .add, "Tab switches")
+check(Focus.editDue(3).tabbed(back: false) == .add, "Tab from an edit")
+check(splitDue("Buy milk @tomorrow 9:00") == ("Buy milk", "tomorrow 9:00"), "split deadline")
+check(splitDue("mail a@b.c") == ("mail a@b.c", nil), "an @ inside a word is not a deadline")
+check(splitDue("@明日") == ("@明日", nil), "deadline without text")
+check(splitDue("  DEV-1 を見る  @金曜 ") == ("DEV-1 を見る", "金曜"), "trim")
+check(matchesQuery("Review the PR", "pr rev") && !matchesQuery("Review", "pr"), "every word, any order")
+check(matchesQuery("anything", "") && matchesQuery("Review", "rev @明日"), "empty query, deadline ignored")
+
+// ⌃⇧ tap
+var tap = ModifierTap()
+check(!tap.flagsChanged(control: true, shift: false, other: false, at: 0), "ctrl down")
+check(!tap.flagsChanged(control: true, shift: true, other: false, at: 0.1), "both down")
+check(!tap.flagsChanged(control: false, shift: true, other: false, at: 0.2), "ctrl up first")
+check(tap.flagsChanged(control: false, shift: false, other: false, at: 0.3), "both up → open")
+_ = tap.flagsChanged(control: true, shift: true, other: false, at: 1)
+tap.keyDown()
+check(!tap.flagsChanged(control: false, shift: false, other: false, at: 1.2), "⌃⇧T is a shortcut, not a tap")
+_ = tap.flagsChanged(control: true, shift: true, other: false, at: 2)
+check(!tap.flagsChanged(control: true, shift: true, other: true, at: 2.1), "⌘ joins")
+check(!tap.flagsChanged(control: false, shift: false, other: false, at: 2.2), "with ⌘ it does not count")
+_ = tap.flagsChanged(control: true, shift: true, other: false, at: 3)
+check(!tap.flagsChanged(control: false, shift: false, other: false, at: 5), "held too long")
+check(!tap.flagsChanged(control: false, shift: false, other: false, at: 6), "nothing held")
+
+// palette
+check(Command.filtered("").count == Command.allCases.count, "all commands")
+check(Command.filtered(lang == .ja ? "linear" : "linear") == [.linear], "filter")
 
 if failures > 0 { print("\(failures) failed"); exit(1) }
 print("all app tests passed")

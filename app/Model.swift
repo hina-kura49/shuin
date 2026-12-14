@@ -246,7 +246,7 @@ func reselected(_ sel: NavItem?, oldItems: [NavItem], newItems: [NavItem]) -> Na
 /// What a key does in the list (when no text field is being typed in).
 enum ListKey: Equatable {
     case down, up, prevSection, nextSection, first, last
-    case activate, dueDate, edit, top, delete, add, refresh, toggleDone
+    case activate, dueDate, edit, top, delete, add, search, palette, refresh, toggleDone
 }
 
 /// Key codes that do not come as characters.
@@ -277,19 +277,101 @@ func listKey(chars: String, keyCode: UInt16) -> ListKey? {
     case "e": return .edit
     case "t": return .top
     case "a", "i", "n": return .add
+    case "/": return .search
+    case ":": return .palette
     case "r": return .refresh
     case "v": return .toggleDone
     default: return nil
     }
 }
 
-/// Where the keyboard is in the panel. Tab goes add → due → list → add.
+/// Where the keyboard is: the list (h/j/k/l work), the input at the top, or a row being edited.
+/// Tab switches between the input and the list.
 enum Focus: Hashable {
-    case list, add, addDue, editText(Int), editDue(Int)
+    case list, add, editText(Int), editDue(Int)
 
     func tabbed(back: Bool) -> Focus {
-        let order: [Focus] = [.add, .addDue, .list]
-        guard let i = order.firstIndex(of: self) else { return .list }
-        return order[(i + (back ? order.count - 1 : 1)) % order.count]
+        self == .add ? .list : .add
+    }
+}
+
+/// "Buy milk @tomorrow 9:00" → ("Buy milk", "tomorrow 9:00"). The deadline is what follows the last " @".
+func splitDue(_ input: String) -> (text: String, due: String?) {
+    let s = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let r = s.range(of: " @", options: .backwards) else { return (s, nil) }
+    let due = s[r.upperBound...].trimmingCharacters(in: .whitespaces)
+    let text = s[..<r.lowerBound].trimmingCharacters(in: .whitespaces)
+    guard !due.isEmpty, !text.isEmpty else { return (s, nil) }
+    return (text, due)
+}
+
+/// Whether a row matches what is typed in the input (every word, ignoring case). The "@…" part is ignored.
+func matchesQuery(_ text: String, _ query: String) -> Bool {
+    let words = splitDue(query).text.lowercased().split(separator: " ")
+    let t = text.lowercased()
+    return words.allSatisfy { t.contains($0) }
+}
+
+// MARK: - Opening with ⌃⇧ alone
+
+/// Recognizes a tap of Control+Shift on their own: both pressed, nothing else typed, both let go
+/// within `maxSeconds`. Pressing them as part of a shortcut (⌃⇧T, ⌃⇧⌘4 …) does not count.
+struct ModifierTap {
+    static let maxSeconds = 0.8
+    private var armedAt: Double?
+
+    /// Feed every change of the modifier keys. Returns true when the tap is complete.
+    mutating func flagsChanged(control: Bool, shift: Bool, other: Bool, at time: Double) -> Bool {
+        if control && shift && !other {
+            if armedAt == nil { armedAt = time }
+            return false
+        }
+        if !control && !shift && !other, let start = armedAt {
+            armedAt = nil
+            return time - start <= Self.maxSeconds
+        }
+        // only one of them is still held: keep waiting for the other to be let go
+        if (control != shift) && !other { return false }
+        armedAt = nil
+        return false
+    }
+
+    /// Any ordinary key in between means it was a shortcut, not a tap.
+    mutating func keyDown() { armedAt = nil }
+}
+
+// MARK: - Command palette (⌘K or :)
+
+/// Everything that would otherwise need the mouse.
+enum Command: CaseIterable, Equatable {
+    case add, toggleDone, refresh, linear, copyInstructions, revealFile, accessibility, toggleMenuBar, toggleLogin, quit
+
+    var title: String {
+        switch self {
+        case .add: return tr("Add a to-do", "ToDo を足す")
+        case .toggleDone: return tr("Show or hide done", "終えたものを出す・しまう")
+        case .refresh: return tr("Refresh", "更新")
+        case .linear: return tr("Linear settings (API key, current cycle)", "Linear の設定（API キー・今のサイクル）")
+        case .copyInstructions: return tr("Copy instructions for Claude Code", "Claude Code 向けの指示をコピー")
+        case .revealFile: return tr("Show the list file in Finder", "一覧のファイルを Finder で見る")
+        case .accessibility: return tr("Open with ⌃⇧ alone (allow Accessibility)", "⌃⇧ だけで開く（アクセシビリティを許可）")
+        case .toggleMenuBar: return tr("Show in menu bar: on / off", "メニューバーにも出す：オン・オフ")
+        case .toggleLogin: return tr("Launch at login: on / off", "ログイン時に起動：オン・オフ")
+        case .quit: return tr("Quit TodoBar", "TodoBar を終了")
+        }
+    }
+
+    var key: String? {
+        switch self {
+        case .add: return "a"
+        case .toggleDone: return "v"
+        case .refresh: return "r"
+        default: return nil
+        }
+    }
+
+    /// Commands whose title matches what is typed in the palette.
+    static func filtered(_ query: String) -> [Command] {
+        allCases.filter { matchesQuery($0.title, query) }
     }
 }

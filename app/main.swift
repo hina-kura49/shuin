@@ -1,9 +1,11 @@
-// TodoBar.app: the to-do list in the menu bar. ⌃⇧T opens it from anywhere.
+// TodoBar.app: a to-do list that pops up in the middle of the screen with ⌃⇧T, like Raycast,
+// and hides again with Esc or when you click elsewhere (app/Panel.swift is what it shows).
 // It runs the bundled `todobar json` every few seconds, so to-dos that Claude Code (or you, in a
-// terminal) add with `todobar add` show up right away. Clicking the menu bar opens a panel
-// (app/Panel.swift). Every 30 seconds it asks `todobar remind` for deadlines that have come and
+// terminal) add with `todobar add` show up right away. It can also show a count in the menu bar
+// (off by default). Every 30 seconds it asks `todobar remind` for deadlines that have come and
 // shows a notification for each.
 import AppKit
+import ApplicationServices
 import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
@@ -13,6 +15,61 @@ let refreshSeconds: TimeInterval = 3
 let remindSeconds: TimeInterval = 30
 let linearSeconds: TimeInterval = 300
 let loginAskedKey = "loginItemRegistered"
+let menuBarKey = "showMenuBarItem"
+let welcomedKey = "launcherWelcomed"
+let accessibilityAskedKey = "accessibilityAsked"
+
+/// A borderless floating window that can take keys without making TodoBar the active app,
+/// so the app you were in stays in front behind it (as Raycast does).
+final class LauncherPanel: NSPanel {
+    init(content: NSView) {
+        super.init(contentRect: NSRect(x: 0, y: 0, width: Look.width, height: Look.height),
+                   styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView], backing: .buffered, defer: false)
+        titleVisibility = .hidden
+        titlebarAppearsTransparent = true
+        standardWindowButton(.closeButton)?.isHidden = true
+        standardWindowButton(.miniaturizeButton)?.isHidden = true
+        standardWindowButton(.zoomButton)?.isHidden = true
+        isMovableByWindowBackground = true
+        isFloatingPanel = true
+        level = .floating
+        hidesOnDeactivate = false
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+
+        let blur = NSVisualEffectView()
+        blur.material = .windowBackground  // a calm, nearly solid surface that follows light / dark
+        blur.blendingMode = .behindWindow
+        blur.state = .active
+        blur.wantsLayer = true
+        blur.layer?.cornerRadius = Look.radius
+        blur.layer?.masksToBounds = true
+        blur.layer?.borderWidth = 0.5
+        blur.layer?.borderColor = NSColor.separatorColor.cgColor
+        content.translatesAutoresizingMaskIntoConstraints = false
+        blur.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: blur.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: blur.trailingAnchor),
+            content.topAnchor.constraint(equalTo: blur.topAnchor),
+            content.bottomAnchor.constraint(equalTo: blur.bottomAnchor),
+        ])
+        contentView = blur
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+
+    /// Centered on the screen with the mouse, a little above the middle.
+    func placeOnActiveScreen() {
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        guard let f = screen?.visibleFrame else { return }
+        setFrameOrigin(NSPoint(x: f.midX - frame.width / 2, y: f.minY + f.height * 0.62 - frame.height / 2))
+    }
+}
 
 struct CLIResult {
     let ok: Bool
@@ -36,12 +93,16 @@ func runCLI(_ path: String, _ args: [String]) -> CLIResult {
                      err: String(decoding: e, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
-    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    private let popover = NSPopover()
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
+    private var item: NSStatusItem?
+    private var panel: LauncherPanel!
+    private var showingAlert = false
     private var timers: [Timer] = []
     private var model: AppModel!
     private var keyMonitor: Any?
+    private var globalMonitor: Any?
+    private var tap = ModifierTap()
+    private var trustPoll: Timer?
     private var hotKey: EventHotKeyRef?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -49,11 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             ?? (NSHomeDirectory() + "/.cargo/bin/todobar")
         model = AppModel(cliPath: cliPath)
         model.onChange = { [weak self] in self?.updateTitle() }
-        model.close = { [weak self] in self?.popover.performClose(nil) }
-
-        item.button?.title = "☐"
-        item.button?.target = self
-        item.button?.action = #selector(togglePanel)
+        model.close = { [weak self] in self?.hidePanel() }
 
         let actions = PanelActions(
             linearSettings: { [weak self] in self?.linearSettings() },
@@ -63,20 +120,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             toggleLogin: {
                 let svc = SMAppService.mainApp
                 if svc.status == .enabled { try? svc.unregister() } else { try? svc.register() }
+            },
+            menuBarShown: { UserDefaults.standard.bool(forKey: menuBarKey) },
+            toggleMenuBar: { [weak self] in
+                let d = UserDefaults.standard
+                d.set(!d.bool(forKey: menuBarKey), forKey: menuBarKey)
+                self?.syncMenuBarItem()
             })
-        popover.behavior = .transient
-        popover.contentViewController = NSHostingController(rootView: PanelView(model: model, actions: actions))
+        panel = LauncherPanel(content: NSHostingView(rootView: PanelView(model: model, actions: actions)))
+        panel.delegate = self
+        syncMenuBarItem()
 
         UNUserNotificationCenter.current().delegate = self
         registerHotKey()
         // While the panel is open, keys go to the model first (j/k, Tab, Esc …)
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            guard let self, self.popover.isShown else { return e }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] e in
+            guard let self else { return e }
+            if self.feedTap(e) { return e }
+            guard e.type == .keyDown, self.panel.isVisible, e.window === self.panel else { return e }
             // a text field the model does not know about (clicked into) gets its keys
             let typing = e.window?.firstResponder is NSText
             return self.model.handleKey(e, typing: typing) ? nil : e
         }
         registerLoginItemOnce()
+        startModifierTap(prompt: !UserDefaults.standard.bool(forKey: accessibilityAskedKey))
+        UserDefaults.standard.set(true, forKey: accessibilityAskedKey)
+        model.runCommand = { [weak self] c in self?.run(c) }
+        // The first time, show the window so it is clear where the app went (there is no menu bar item)
+        if !UserDefaults.standard.bool(forKey: welcomedKey) {
+            UserDefaults.standard.set(true, forKey: welcomedKey)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.showPanel() }
+        }
         model.refresh()
         model.refreshLinear()
         remind()
@@ -102,33 +176,119 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         UserDefaults.standard.set(true, forKey: loginAskedKey)
     }
 
+    /// Opening the app again (from Finder, Spotlight or Raycast) shows the window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showPanel()
+        return false
+    }
+
+    private func syncMenuBarItem() {
+        if UserDefaults.standard.bool(forKey: menuBarKey) {
+            if item == nil {
+                let it = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+                it.button?.target = self
+                it.button?.action = #selector(togglePanel)
+                item = it
+            }
+            item?.button?.title = ""
+            updateTitle()
+        } else if let it = item {
+            NSStatusBar.system.removeStatusItem(it)
+            item = nil
+        }
+    }
+
     private func updateTitle() {
+        guard let item else { return }
         let title = model.failed ? "☐ ?" :
             barTitle(model.snapshot, model.options, linearCount: model.hasLinearKey ? model.linear.count : nil)
         guard item.button?.title != title else { return }
         let attr = NSMutableAttributedString(string: title, attributes: [.font: NSFont.menuBarFont(ofSize: 0)])
-        // the overdue mark in red
-        if let r = title.range(of: #"!\d+"#, options: .regularExpression) {
-            attr.addAttribute(.foregroundColor, value: NSColor.systemRed, range: NSRange(r, in: title))
-        }
         item.button?.attributedTitle = attr
     }
 
-    @objc private func togglePanel() {
-        if popover.isShown {
-            popover.performClose(nil)
-            return
-        }
-        guard let button = item.button else { return }
+    @objc func togglePanel() {
+        panel.isVisible ? hidePanel() : showPanel()
+    }
+
+    func showPanel() {
         model.refresh()
         model.refreshLinear()
         model.opened()
-        NSApp.activate(ignoringOtherApps: true)
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        let win = popover.contentViewController?.view.window
-        win?.makeKey()
-        // start in the list, not in the add field AppKit picks by itself
-        DispatchQueue.main.async { win?.makeFirstResponder(nil) }
+        panel.placeOnActiveScreen()
+        panel.makeKeyAndOrderFront(nil)
+        // start in the list, not in the input AppKit picks by itself
+        DispatchQueue.main.async { self.panel.makeFirstResponder(nil) }
+    }
+
+    func hidePanel() {
+        model.focus = .list
+        panel.orderOut(nil)
+    }
+
+    /// Clicking anywhere else hides it, as Raycast does.
+    func windowDidResignKey(_ notification: Notification) {
+        guard !showingAlert else { return }
+        hidePanel()
+    }
+
+    // MARK: ⌃⇧ alone
+
+    /// Feed a key event to the ⌃⇧ tap recognizer. Returns true when it was a flags change (already handled).
+    private func feedTap(_ e: NSEvent) -> Bool {
+        if e.type == .keyDown { tap.keyDown(); return false }
+        let f = e.modifierFlags
+        let fire = tap.flagsChanged(control: f.contains(.control), shift: f.contains(.shift),
+                                    other: !f.intersection([.command, .option, .capsLock, .function]).isEmpty,
+                                    at: e.timestamp)
+        if fire { DispatchQueue.main.async { self.togglePanel() } }
+        return true
+    }
+
+    /// Watching ⌃⇧ in other apps needs the Accessibility permission. Ask once, then wait for it
+    /// (a monitor made before the permission is granted never receives anything, so make it after).
+    private func startModifierTap(prompt: Bool) {
+        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: prompt] as CFDictionary
+        if AXIsProcessTrustedWithOptions(opts) {
+            installGlobalMonitor()
+            return
+        }
+        trustPoll?.invalidate()
+        trustPoll = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] t in
+            guard AXIsProcessTrusted() else { return }
+            t.invalidate()
+            self?.installGlobalMonitor()
+        }
+    }
+
+    private func installGlobalMonitor() {
+        guard globalMonitor == nil else { return }
+        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] e in
+            _ = self?.feedTap(e)
+        }
+    }
+
+    private func run(_ c: Command) {
+        switch c {
+        case .linear: linearSettings()
+        case .copyInstructions: copyInstructions()
+        case .revealFile: hidePanel(); revealFile()
+        case .accessibility:
+            hidePanel()
+            startModifierTap(prompt: true)
+            if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                NSWorkspace.shared.open(u)
+            }
+        case .toggleMenuBar:
+            let d = UserDefaults.standard
+            d.set(!d.bool(forKey: menuBarKey), forKey: menuBarKey)
+            syncMenuBarItem()
+        case .toggleLogin:
+            let svc = SMAppService.mainApp
+            if svc.status == .enabled { try? svc.unregister() } else { try? svc.register() }
+        case .quit: NSApp.terminate(nil)
+        case .add, .toggleDone, .refresh: break  // handled by the model
+        }
     }
 
     /// ⌃⇧T, from any app. A Carbon hot key needs no Accessibility permission.
@@ -189,7 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     // MARK: menu actions
 
     private func linearSettings() {
-        popover.performClose(nil)
+        hidePanel()
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = tr("Connect Linear", "Linear をつなぐ")
