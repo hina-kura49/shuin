@@ -24,7 +24,9 @@ Those notes get lost in the scrollback. shuin gives Claude Code one command to p
 
 ## Install
 
-Requires macOS 13 or later, Rust and the Xcode Command Line Tools.
+Download `Shuin-macos-universal.dmg` from [Releases](https://github.com/hina-kura49/shuin/releases/latest), open it and drag Shuin to Applications (macOS 13 or later; signed with a Developer ID and notarized by Apple).
+
+To build it yourself you need Rust and the Xcode Command Line Tools.
 
 ```sh
 git clone https://github.com/hina-kura49/shuin

@@ -1,0 +1,132 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+# Signing is optional. Without these secrets the build is ad-hoc signed, exactly as before.
+#   MACOS_CERT_P12_BASE64, MACOS_CERT_PASSWORD, KEYCHAIN_PASSWORD   Developer ID Application certificate
+#   NOTARY_KEY_ID, NOTARY_ISSUER_ID, NOTARY_KEY_P8_BASE64           App Store Connect API key for notarytool
+jobs:
+  release:
+    runs-on: macos-latest
+    env:
+      SIGNING: ${{ secrets.MACOS_CERT_P12_BASE64 != '' && secrets.MACOS_CERT_PASSWORD != '' && secrets.KEYCHAIN_PASSWORD != '' }}
+      NOTARY: ${{ secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER_ID != '' && secrets.NOTARY_KEY_P8_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      # For dmgbuild (scripts/make-dmg.sh), which needs Python 3.11+.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Check the tag matches Cargo.toml
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME != Cargo.toml $version"; exit 1; }
+
+      - name: Import the Developer ID certificate
+        if: env.SIGNING == 'true'
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: ./scripts/signing/import-cert.sh
+
+      # SIGN_IDENTITY comes from the import step; without it build.sh signs ad-hoc.
+      - name: Build universal Shuin.app and shuin
+        run: ./app/build.sh --universal
+
+      - name: Stage
+        run: |
+          set -euo pipefail
+          lipo -info target/universal/shuin target/Shuin.app/Contents/MacOS/Shuin
+          mkdir -p dist/Shuin
+          cp -R target/Shuin.app dist/Shuin/
+          cp target/universal/shuin .github/release/INSTALL.txt LICENSE dist/Shuin/
+
+      # One submission covers the app and the standalone CLI (the same signed binary goes in the tar.gz).
+      # A bare binary can't be stapled; Gatekeeper looks its ticket up online.
+      - name: Notarize and staple
+        if: env.SIGNING == 'true' && env.NOTARY == 'true'
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          ditto -c -k --keepParent dist/Shuin "$RUNNER_TEMP/notarize.zip"
+          ./scripts/signing/notarize.sh "$RUNNER_TEMP/notarize.zip"
+          xcrun stapler staple dist/Shuin/Shuin.app
+          xcrun stapler validate dist/Shuin/Shuin.app
+          spctl -a -vv -t exec dist/Shuin/Shuin.app 2>&1 | tee /dev/stderr | grep -q "source=Notarized Developer ID"
+          echo "NOTARIZED=true" >> "$GITHUB_ENV"
+
+      # The DMG holds the app as signed (and stapled) above, next to an Applications link. With signing
+      # secrets the DMG itself is signed too, and notarized and stapled when the app was.
+      - name: Build the DMG
+        env:
+          NOTARIZE: ${{ env.NOTARIZED == 'true' && '1' || '0' }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+        run: ./scripts/make-dmg.sh dist/Shuin/Shuin.app dist/Shuin-macos-universal.dmg
+
+      - name: Show the signature
+        run: |
+          codesign -dv --verbose=2 dist/Shuin/Shuin.app 2>&1 | grep -E "Authority|TeamIdentifier|Timestamp|flags" || true
+          codesign -dv --verbose=2 dist/Shuin/shuin 2>&1 | grep -E "Authority|Identifier|flags" || true
+          codesign -dv --verbose=2 dist/Shuin-macos-universal.dmg 2>&1 | grep -E "Authority|Identifier|Timestamp" || echo "DMG not signed"
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          (cd dist && ditto -c -k --keepParent Shuin Shuin-macos-universal.zip)
+          mkdir -p dist/tar
+          cp target/universal/shuin LICENSE THIRD_PARTY_NOTICES.md dist/tar/
+          tar -czf dist/shuin-macos-universal.tar.gz -C dist/tar .
+          (cd dist && shasum -a 256 Shuin-macos-universal.dmg Shuin-macos-universal.zip shuin-macos-universal.tar.gz > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Write release notes from the tag
+        run: |
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          notes="$(git for-each-ref "refs/tags/$GITHUB_REF_NAME" --format='%(contents)')"
+          if [ -z "$notes" ] || [ "$(git cat-file -t "$GITHUB_REF_NAME")" != tag ]; then
+            notes="Shuin $GITHUB_REF_NAME"
+          fi
+          {
+            echo "$notes"
+            echo
+            echo "## Download"
+            echo
+            echo "- **Shuin-macos-universal.dmg**: the app (Apple Silicon and Intel). Open it and drag Shuin to Applications."
+            echo "- **Shuin-macos-universal.zip**: the same app in a zip, with INSTALL.txt and the standalone CLI."
+            echo "- **shuin-macos-universal.tar.gz**: the command-line tool only."
+            echo
+            if [ "${NOTARIZED:-}" = true ]; then
+              echo "The app, the DMG and the CLI are signed with a Developer ID and notarized by Apple."
+            else
+              echo "The app is not signed by Apple. On first launch, right-click it and choose **Open**, or use **System Settings > Privacy & Security > Open Anyway**."
+            fi
+            echo "Install guide: https://github.com/hina-kura49/shuin#install"
+          } > dist/notes.md
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ github.ref_name }}"
+          assets=(dist/Shuin-macos-universal.dmg dist/Shuin-macos-universal.zip dist/shuin-macos-universal.tar.gz dist/SHA256SUMS)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber
+          else
+            gh release create "$tag" "${assets[@]}" --title "Shuin $tag" --notes-file dist/notes.md --verify-tag
+          fi

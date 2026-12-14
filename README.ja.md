@@ -24,7 +24,9 @@ Claude Code は作業を終えたとき、「あとで確かめて」「返事�
 
 ## 入れ方
 
-macOS 13 以降、Rust と Xcode Command Line Tools が要ります。
+[Releases](https://github.com/hina-kura49/shuin/releases/latest) から `Shuin-macos-universal.dmg` を落とし、開いて Shuin を「アプリケーション」へ入れます（macOS 13 以降。Developer ID で署名し、Apple の公証済み）。
+
+自分でビルドするときは、Rust と Xcode Command Line Tools が要ります。
 
 ```sh
 git clone https://github.com/hina-kura49/shuin

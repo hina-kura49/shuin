@@ -1,0 +1,25 @@
+Shuin (朱印) - a keyboard-first to-do board for macOS that Claude Code can add to
+https://github.com/hina-kura49/shuin
+
+1. Move Shuin.app to your Applications folder.
+
+2. Open it. Shuin is signed with a Developer ID and notarized by Apple. The
+   first time, macOS asks you to confirm opening an app downloaded from the
+   internet; click Open. A short tutorial starts on a board of sample cards.
+
+3. Open the board from anywhere with Control+Shift+T. To open it by tapping
+   Command+Shift alone, allow Shuin in System Settings > Privacy & Security >
+   Accessibility (Shuin asks on first launch).
+
+4. To let Claude Code add to-dos: press Command+K in the window, choose
+   "Copy instructions for Claude Code", and paste them into ~/.claude/CLAUDE.md.
+
+The separate "shuin" file in this folder is the same command-line tool as a
+standalone binary. You only need it if you prefer a short command: copy it to
+a folder on your PATH (for example /usr/local/bin) and use "shuin add ..."
+instead of /Applications/Shuin.app/Contents/MacOS/shuin-cli.
+
+Uninstall: quit Shuin (Command+K > Quit Shuin), delete /Applications/Shuin.app
+and, to remove your to-dos too, ~/Library/Application Support/shuin.
+
+Source code, license and help: https://github.com/hina-kura49/shuin
