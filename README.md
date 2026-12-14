@@ -7,7 +7,7 @@ A keyboard-first to-do list for macOS that you and Claude Code can both add to.
 Tap **Command+Shift** (on their own) or press **⌃⇧T** anywhere: a window opens in the middle of the screen, like Raycast. Everything works from the keyboard, and Esc puts it away.
 
 - `n` writes a new card in the column you are on (In progress starts it). `@tomorrow 9:00` at the end sets a deadline (`12/20 15:00`, `fri`, `+3d`, `明日 15時` also work).
-- A board like Linear: To do · In progress · Done · Linear. `h` `j` `k` `l` move between cards, `Space` grabs a card and `h` `j` `k` `l` carry it, `f` finds, `Enter` edits, `x` finishes, `d` sets a deadline, `t` moves to the top, `⌫⌫` deletes.
+- A board like Linear: To do · In progress · Done · Linear. `h` `j` `k` `l` move between cards, `Space` grabs a card and `h` `j` `k` `l` carry it, `f` finds, `Enter` opens a card, `x` finishes, `d` sets a deadline, `t` moves to the top, `⌫⌫` deletes.
 - `⌘K` (or `:`) opens the command palette for everything else: Linear, settings, quitting.
 - Overdue to-dos are marked; you get a notification when a deadline comes (9:00 for a deadline without a time).
 - Your Linear issues are listed too (optional, read-only).

@@ -530,6 +530,18 @@ final class AppModel: ObservableObject {
             if c == "l" || e.keyCode == KeyCode.right { dueChoice = duePresetMoved(dueChoice, by: 1); return true }
         }
         if case .editPriority(let id) = focus, mods.isEmpty { return priorityKey(e, id) }
+        // Enter confirms a one-line field here, not through the field itself: it works even when
+        // AppKit has not made the field the first responder (the deadline could not be set before).
+        if e.keyCode == KeyCode.enter && mods.isEmpty && !e.modifierFlags.contains(.shift) {
+            switch focus {
+            case .editDue(let id): submitDue(id, draft); return true
+            case .editText(let id): submitEdit(id); return true
+            case .newCard(let c): submitNew(column: c); return true
+            case .statusName: submitStatusName(); return true
+            case .add: submitInput(); return true
+            default: break
+            }
+        }
         if e.keyCode == KeyCode.tab && mods.isEmpty && !settingsOpen && detail == nil {
             focus = focus.tabbed(back: e.modifierFlags.contains(.shift))
             return true
@@ -733,6 +745,22 @@ struct PanelView: View {
             if !model.newText.isEmpty {
                 Text(tr("\(model.columns.reduce(0) { $0 + $1.count }) found", "\(model.columns.reduce(0) { $0 + $1.count }) 件"))
                     .font(.system(size: 12)).foregroundColor(Look.faint)
+            }
+            // the same things as the keys, for the mouse
+            HStack(spacing: 2) {
+                ToolbarButton(icon: "plus", label: tr("New", "新しく"), key: "n") { model.startNew() }
+                ToolbarButton(icon: "arrow.up.arrow.down", label: model.sort == .manual ? tr("Sort", "並び替え") : model.sort.title, key: "s") {
+                    model.detail = nil; model.settingsOpen = false; model.paletteOpen = false
+                    if model.sortOpen { model.sortOpen = false } else { model.openSort() }
+                }
+                ToolbarButton(icon: "rectangle.split.3x1", label: tr("Columns", "列の設定"), key: "⌘,") {
+                    model.sortOpen = false
+                    if model.settingsOpen { model.settingsOpen = false } else { model.openSettings() }
+                }
+                ToolbarButton(icon: "command", label: tr("Commands", "コマンド"), key: "⌘K") {
+                    model.sortOpen = false
+                    if model.paletteOpen { model.paletteOpen = false } else { model.openPalette() }
+                }
             }
         }
         .padding(.horizontal, 20)
@@ -1176,6 +1204,31 @@ struct TodoCard: View {
             }
             Button(tr("Delete", "消す")) { model.change(["rm", String(todo.id)]) }
         }
+    }
+}
+
+/// A button in the top bar: an icon and a short label, with its key in the tooltip.
+struct ToolbarButton: View {
+    let icon: String
+    let label: String
+    let key: String
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 11.5, weight: .medium))
+                Text(label).font(.system(size: 12))
+            }
+            .foregroundColor(hover ? .primary : Look.faint)
+            .padding(.horizontal, 8).frame(height: 26)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(hover ? 0.08 : 0)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help("\(label)  \(key)")
     }
 }
 
