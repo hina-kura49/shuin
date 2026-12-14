@@ -114,6 +114,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     private var hotKey: EventHotKeyRef?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // shown in the menu bar unless turned off (⌘K → menu bar)
+        UserDefaults.standard.register(defaults: [menuBarKey: true])
         installEditMenu()
         let cliPath = Bundle.main.url(forAuxiliaryExecutable: "todobar-cli")?.path
             ?? (NSHomeDirectory() + "/.cargo/bin/todobar")
@@ -208,7 +210,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             if item == nil {
                 let it = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
                 it.button?.target = self
-                it.button?.action = #selector(togglePanel)
+                it.button?.action = #selector(statusItemClicked)
+                it.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+                it.button?.toolTip = tr("TodoBar (⌘⇧ or ⌃⇧T). Right-click for settings.", "TodoBar（⌘⇧ か ⌃⇧T）。右クリックで設定")
                 item = it
             }
             item?.button?.title = ""
@@ -226,6 +230,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         guard item.button?.title != title else { return }
         let attr = NSMutableAttributedString(string: title, attributes: [.font: NSFont.menuBarFont(ofSize: 0)])
         item.button?.attributedTitle = attr
+    }
+
+    /// Click: open or close the window. Right-click (or ⌃-click): a menu with the settings.
+    @objc func statusItemClicked() {
+        let e = NSApp.currentEvent
+        if e?.type == .rightMouseUp || e?.modifierFlags.contains(.control) == true {
+            let m = NSMenu()
+            func add(_ title: String, _ open: @escaping () -> Void) {
+                let i = NSMenuItem(title: title, action: #selector(menuAction(_:)), keyEquivalent: "")
+                i.target = self
+                i.representedObject = open
+                m.addItem(i)
+            }
+            add(tr("Open TodoBar", "TodoBar を開く")) { self.showPanel() }
+            add(tr("New to-do", "新しく作る")) { self.showPanel(); self.model.startNew() }
+            m.addItem(.separator())
+            add(tr("Statuses…", "ステータスの設定…")) { self.showPanel(); self.model.openSettings() }
+            add(tr("Sort…", "並び替え…")) { self.showPanel(); self.model.openSort() }
+            add(tr("Linear…", "Linear の設定…")) { self.run(.linear) }
+            add(tr("All commands…", "コマンドの一覧…")) { self.showPanel(); self.model.openPalette() }
+            m.addItem(.separator())
+            add(tr("Quit TodoBar", "TodoBar を終了")) { NSApp.terminate(nil) }
+            item?.menu = m
+            item?.button?.performClick(nil)
+            item?.menu = nil
+        } else {
+            togglePanel()
+        }
+    }
+
+    @objc private func menuAction(_ sender: NSMenuItem) {
+        (sender.representedObject as? () -> Void)?()
     }
 
     @objc func togglePanel() {
