@@ -586,6 +586,19 @@ final class AppModel: ObservableObject {
                 selection = gridMoved(selection, in: columns, dx: 0, dy: -1); return true
             }
         }
+        // A field is meant to be typed in but did not get the keyboard: put the keys in ourselves, so
+        // typing never goes nowhere (Japanese input needs the real field; it gets focused meanwhile).
+        if focus != .list && !typing && mods.isEmpty && focus != .add {
+            if case .editPriority = focus { return true }
+            if e.keyCode == KeyCode.delete {
+                if !draft.isEmpty { draft.removeLast() }
+                return true
+            }
+            if let c = e.characters, !c.isEmpty, c.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
+                draft += c   // (focusing the field now would select what was typed and the next key would replace it)
+                return true
+            }
+        }
         // In a text field: typing, Enter (submits there) and ⌘-shortcuts belong to it
         if focus != .list { return false }
         guard mods.isEmpty else { return false }
@@ -754,12 +767,23 @@ struct PanelView: View {
         .onChange(of: model.focus) { f in
             let want: Focus? = f == .list ? nil : f
             if field != want { field = want }
-            if f == .list { DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) } }
+            if f == .list {
+                DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
+            } else {
+                // The field often appears in the same update (the name of a new status, the deadline):
+                // focusing it before it exists does nothing, so try again once it is on screen.
+                for delay in [0.03, 0.1, 0.25] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                        if model.focus == f && field != f { field = f }
+                    }
+                }
+            }
         }
         .onChange(of: field) { f in
             if let f, model.focus != f { model.focus = f }
         }
         .onChange(of: model.newText) { _ in model.queryChanged() }
+
     }
 
     // MARK: input
