@@ -6,8 +6,8 @@ A keyboard-first to-do list for macOS that you and Claude Code can both add to.
 
 Tap **Command+Shift** (on their own) or press **⌃⇧T** anywhere: a window opens in the middle of the screen, like Raycast. Everything works from the keyboard, and Esc puts it away.
 
-- Type at the top to filter; Enter adds what you typed. `@tomorrow 9:00` at the end sets a deadline (`12/20 15:00`, `fri`, `+3d`, `明日 15時` also work).
-- A board like Linear: To do · In progress · Done · Linear. `h` `j` `k` `l` move between cards, `Space` grabs a card and `h` `j` `k` `l` carry it, `f` finds, `x` finishes, `d` sets a deadline, `e` edits, `t` moves to the top, `⌫⌫` deletes.
+- `n` writes a new card in the column you are on (In progress starts it). `@tomorrow 9:00` at the end sets a deadline (`12/20 15:00`, `fri`, `+3d`, `明日 15時` also work).
+- A board like Linear: To do · In progress · Done · Linear. `h` `j` `k` `l` move between cards, `Space` grabs a card and `h` `j` `k` `l` carry it, `f` finds, `Enter` edits, `x` finishes, `d` sets a deadline, `t` moves to the top, `⌫⌫` deletes.
 - `⌘K` (or `:`) opens the command palette for everything else: Linear, settings, quitting.
 - Overdue to-dos are marked; you get a notification when a deadline comes (9:00 for a deadline without a time).
 - Your Linear issues are listed too (optional, read-only).
@@ -54,12 +54,12 @@ Tap Command+Shift or press **⌃⇧T** anywhere to open the window. It starts in
 | `h` / `l` (or ← / →) | Previous / next column (To do · In progress · Done · Linear) |
 | `Space` | Grab the selected card (it lifts off the board). Then `h` / `l` carry it to the previous / next column (To do ⇄ In progress ⇄ Done; press again to go on to the end) and `j` / `k` down / up in its column. Hold Space while moving and let go to drop, or tap Space to pick up and again to put down |
 | `g` / `G` | First / last card in the column |
-| `x` or Enter | Finish the to-do (bring back a done one, open a Linear issue) |
+| Enter (or `e`) | Edit the card (bring back a done one, open a Linear issue) |
+| `x` | Finish the to-do (bring back a done one) |
 | `d` | Set the deadline (type it, Enter; Esc cancels) |
-| `e` | Edit the text |
 | `t` | Move to the top |
 | `⌫` twice | Delete |
-| `a` | Add a to-do |
+| `n` | New card in this column (Enter adds, Esc cancels) |
 | `r` | Refresh |
 | Tab | Input ↔ list |
 | Esc | Leave a field; in the list, close the panel |

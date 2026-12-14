@@ -41,6 +41,7 @@ final class LauncherPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
+        appearance = NSAppearance(named: .darkAqua)  // the surface is always black
 
         // A plain, solid container. Not an NSVisualEffectView: content inside one is drawn "vibrant"
         // (blended with what is behind), which made the text and colours look matte and muddy.
@@ -306,7 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             let svc = SMAppService.mainApp
             if svc.status == .enabled { try? svc.unregister() } else { try? svc.register() }
         case .quit: NSApp.terminate(nil)
-        case .add, .refresh: break  // handled by the model
+        case .new, .refresh: break  // handled by the model
         }
     }
 

@@ -199,13 +199,40 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Enter in the input: add the to-do, or (after f) go back to the board on the first match.
+    /// Enter in the find input: back to the board, on the first match.
     func submitInput() {
-        if finding {
-            focus = .list
-            selection = gridMoved(nil, in: columns, dx: 0, dy: 0)
-        } else {
-            add()
+        focus = .list
+        selection = gridMoved(nil, in: columns, dx: 0, dy: 0)
+    }
+
+    /// n: write a new card in the column you are on.
+    func startNew() {
+        let col = gridPosition(selection, in: columns).flatMap { BoardColumn(rawValue: $0.0) }
+        draft = ""
+        focus = .newCard(newCardColumn(col).rawValue)
+    }
+
+    /// Enter on a new card: add it ("text @deadline"); in In progress, start it too. Then select it.
+    func submitNew(column: Int) {
+        let (text, due) = splitDue(draft)
+        guard !text.isEmpty else { focus = .list; return }
+        var args = ["add"]
+        if let due { args += ["--due", due] }
+        args += ["--", text]
+        let start = column == BoardColumn.doing.rawValue
+        DispatchQueue.global(qos: .userInitiated).async { [cliPath] in
+            let r = runCLI(cliPath, args)
+            let id = addedID(r.out)
+            if r.ok, start, let id { _ = runCLI(cliPath, ["start", String(id)]) }
+            DispatchQueue.main.async {
+                self.lastError = r.ok ? nil : r.err.replacingOccurrences(of: "todobar: ", with: "")
+                if r.ok {
+                    self.draft = ""
+                    self.focus = .list
+                    if let id { self.follow = .todo(id) }
+                }
+                self.refresh()
+            }
         }
     }
 
@@ -230,7 +257,7 @@ final class AppModel: ObservableObject {
     func run(_ c: Command) {
         paletteOpen = false
         switch c {
-        case .add: finding = false; focus = .add
+        case .new: startNew()
         case .refresh: refresh(); refreshLinear(force: true)
         default: runCommand(c)
         }
@@ -337,13 +364,19 @@ final class AppModel: ObservableObject {
         case .moveRight: moveCard(dir: 1)
         case .moveDown: moveCardVertically(dir: 1)
         case .moveUp: moveCardVertically(dir: -1)
-        case .add: finding = false; focus = .add
+        case .new: startNew()
         case .find: finding = true; focus = .add
         case .palette: openPalette()
         case .refresh: refresh(); refreshLinear(force: true)
-        case .activate:
+        case .finish:
             switch selection {
             case .todo(let id): finish(id)
+            case .done(let id): follow = .todo(id); change(["undo", String(id)])
+            default: break
+            }
+        case .activate:  // Enter: edit the card (open a Linear issue)
+            switch selection {
+            case .todo(let id): startEdit(id)
             case .done(let id): follow = .todo(id); change(["undo", String(id)])
             case .linear(let ident): open(ident)
             case nil: selection = gridMoved(nil, in: cols, dx: 0, dy: 0)
@@ -369,26 +402,19 @@ final class AppModel: ObservableObject {
 }
 
 // MARK: - Look
-// Monochrome restraint in the manner of Linear: one quiet surface (blue-tinted near-black in dark mode),
-// hairlines, greys, and one accent (#5E6AD2) only where something needs you: overdue, the selected card,
-// done, a deadline being typed.
+// Monochrome restraint: black at 90 %, hairlines, greys, and red (#E5484D) as the one concept colour,
+// only where something needs you: overdue, the selected card, a grabbed card's glow, done.
 
 enum Look {
     static let width: CGFloat = 1040   // a board needs room: four columns
     static let height: CGFloat = 620
     static let radius: CGFloat = 12
     static let cardRadius: CGFloat = 8
-    static let accent = Color(red: 0x5E / 255, green: 0x6A / 255, blue: 0xD2 / 255)
-    static let surface = Color(nsColor: NSColor(name: nil) { a in
-        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 0x16 / 255, green: 0x17 / 255, blue: 0x1C / 255, alpha: 1)
-            : NSColor(srgbRed: 0xF7 / 255, green: 0xF7 / 255, blue: 0xF8 / 255, alpha: 1)
-    })
-    static let card = Color(nsColor: NSColor(name: nil) { a in
-        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 0x1F / 255, green: 0x20 / 255, blue: 0x26 / 255, alpha: 1)
-            : NSColor.white
-    })
+    /// The concept colour: red, used sparingly.
+    static let accent = Color(red: 0xE5 / 255, green: 0x48 / 255, blue: 0x4D / 255)
+    /// Pure black at 90 %, so what is behind shows through just a little. Always dark.
+    static let surface = Color.black.opacity(0.9)
+    static let card = Color(white: 0.085)
     static let hairline = Color.primary.opacity(0.08)
     static let faint = Color.secondary.opacity(0.75)
 }
@@ -430,33 +456,26 @@ struct PanelView: View {
 
     private var input: some View {
         HStack(spacing: 10) {
-            // Only takes keys after a or / (or a click), so h/j/k/l always move on the board
-            Image(systemName: model.finding ? "magnifyingglass" : "plus")
+            // Only takes keys after f or / (or a click), so h/j/k/l always move on the board
+            Image(systemName: "magnifyingglass")
                 .font(.system(size: 14, weight: .medium))
                 .foregroundColor(model.focus == .add ? .primary : Look.faint)
                 .frame(width: 16)
-            TextField(model.finding ? tr("Find…", "探す…") : tr("Add a to-do…  (a)   Find  (f)", "足す…（a）　探す（f）"),
-                      text: $model.newText)
+            TextField(tr("Find  (f)", "探す（f）"), text: $model.newText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 17))
                 .focused($field, equals: .add)
                 .disabled(model.focus != .add)
                 .onSubmit(model.submitInput)
-            if model.finding {
-                if !model.newText.isEmpty {
-                    Text(tr("\(model.columns.reduce(0) { $0 + $1.count }) found", "\(model.columns.reduce(0) { $0 + $1.count }) 件"))
-                        .font(.system(size: 12)).foregroundColor(Look.faint)
-                }
-            } else if let due = splitDue(model.newText).due {
-                Text(due).font(.system(size: 12, weight: .medium)).foregroundColor(Look.accent)
-            } else if model.focus == .add {
-                Text(tr("@ for a deadline", "@ で期限")).font(.system(size: 12)).foregroundColor(Look.faint)
+            if !model.newText.isEmpty {
+                Text(tr("\(model.columns.reduce(0) { $0 + $1.count }) found", "\(model.columns.reduce(0) { $0 + $1.count }) 件"))
+                    .font(.system(size: 12)).foregroundColor(Look.faint)
             }
         }
         .padding(.horizontal, 20)
         .frame(height: 54)
         .contentShape(Rectangle())
-        .onTapGesture { model.finding = false; model.focus = .add }
+        .onTapGesture { model.finding = true; model.focus = .add }
     }
 
     // MARK: board
@@ -495,15 +514,34 @@ struct PanelView: View {
                         if c == .linear, let e = model.linearError { note(e.message) }
                         if items.isEmpty { emptyNote(c) }
                         ForEach(items, id: \.self) { item in card(item).id(item) }
+                        if model.focus == .newCard(c.rawValue) { newCard(c).id("new") }
                     }
                     .padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 16)  // room for a lifted card
                 }
                 .onChange(of: model.selection) { sel in
                     if let sel, items.contains(sel) { proxy.scrollTo(sel) }
                 }
+                .onChange(of: model.focus) { f in
+                    if f == .newCard(c.rawValue) { withAnimation { proxy.scrollTo("new") } }
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    /// The card being written after n. Enter adds it, Esc cancels; "@tomorrow 9:00" sets a deadline.
+    private func newCard(_ c: BoardColumn) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(tr("New", "新しく")).font(.system(size: 11, design: .monospaced)).foregroundColor(Look.accent)
+            TextField(tr("What to do  @tomorrow 9:00", "やること　@明日 9時 で期限"), text: $model.draft, axis: .vertical)
+                .textFieldStyle(.plain).font(.system(size: 13.5)).lineLimit(1...4)
+                .focused($field, equals: .newCard(c.rawValue))
+                .onSubmit { model.submitNew(column: c.rawValue) }
+            if let due = splitDue(model.draft).due {
+                Text(due).font(.system(size: 11.5)).foregroundColor(Look.accent)
+            }
+        }
+        .modifier(CardBackground(selected: true, hover: false))
     }
 
     @ViewBuilder private func card(_ item: NavItem) -> some View {
@@ -543,9 +581,9 @@ struct PanelView: View {
     private func emptyNote(_ c: BoardColumn) -> some View {
         let s: String
         switch c {
-        case .todo: s = model.newText.isEmpty ? tr("Nothing to do.", "やることはありません。")
-                                              : tr("↵ adds “\(splitDue(model.newText).text)”", "↵ で「\(splitDue(model.newText).text)」を足す")
-        case .doing: s = tr("L moves a card here.", "L でここへ移せます。")
+        case .todo: s = model.newText.isEmpty ? tr("Nothing to do. n makes one.", "やることはありません。n で作れます。")
+                                              : tr("No match.", "見つかりません。")
+        case .doing: s = tr("n makes one here; Space + l carries one here.", "n で作る・space + l で運べます。")
         case .done: s = tr("Nothing yet.", "まだありません。")
         case .linear: s = tr("No open issues.", "担当の課題はありません。")
         }
@@ -621,16 +659,15 @@ struct PanelView: View {
         if model.grabbing {
             return [("hjkl", tr("Move the card", "カードを動かす")), ("space", tr("Drop", "置く"))]
         }
-        if model.focus == .add && model.finding {
-            return [("↵", tr("To the board", "ボードへ")), ("esc", tr("Clear", "やめる"))]
-        }
-        if model.focus == .add { return [("↵", tr("Add", "足す")), ("⇥", tr("Board", "ボードへ")), ("esc", tr("Leave", "抜ける"))] }
+        if case .newCard = model.focus { return [("↵", tr("Add", "作る")), ("@", tr("Deadline", "期限")), ("esc", tr("Cancel", "やめる"))] }
+        if case .editText = model.focus { return [("↵", tr("Save", "保存")), ("esc", tr("Cancel", "やめる"))] }
+        if model.focus == .add { return [("↵", tr("To the board", "ボードへ")), ("esc", tr("Clear", "やめる"))] }
         switch model.selection {
-        case .todo: return [("hjkl", tr("Move", "移動")), ("space", tr("Grab", "つかむ")), ("x", tr("Done", "完了")),
-                            ("d", tr("Due", "期限")), ("a", tr("Add", "足す")), ("f", tr("Find", "探す")), ("⌘K", tr("Commands", "コマンド"))]
+        case .todo: return [("hjkl", tr("Move", "移動")), ("↵", tr("Edit", "書き直す")), ("space", tr("Grab", "つかむ")),
+                            ("x", tr("Done", "完了")), ("d", tr("Due", "期限")), ("n", tr("New", "新しく")), ("f", tr("Find", "探す"))]
         case .done: return [("hjkl", tr("Move", "移動")), ("x", tr("Undo", "戻す")), ("⌘K", tr("Commands", "コマンド"))]
         case .linear: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("⌘K", tr("Commands", "コマンド"))]
-        case nil: return [("a", tr("Add", "足す")), ("⌘K", tr("Commands", "コマンド"))]
+        case nil: return [("n", tr("New", "新しく")), ("f", tr("Find", "探す")), ("⌘K", tr("Commands", "コマンド"))]
         }
     }
 }
@@ -733,9 +770,10 @@ struct TodoCard: View {
         }
         .modifier(CardBackground(selected: selected, hover: hover))
         // grabbed: lifted off the board
-        .scaleEffect(grabbed ? 1.035 : 1)
-        .rotationEffect(.degrees(grabbed ? -1.2 : 0))
-        .shadow(color: .black.opacity(grabbed ? 0.28 : 0), radius: grabbed ? 14 : 0, y: grabbed ? 8 : 0)
+        // grabbed: it floats — a little larger, a little higher, a faint red glow beneath
+        .scaleEffect(grabbed ? 1.02 : 1)
+        .offset(y: grabbed ? -3 : 0)
+        .shadow(color: Look.accent.opacity(grabbed ? 0.45 : 0), radius: grabbed ? 22 : 0, y: grabbed ? 10 : 0)
         .zIndex(grabbed ? 1 : 0)
         .animation(.spring(response: 0.22, dampingFraction: 0.7), value: grabbed)
         .onHover { hover = $0 }

@@ -313,7 +313,7 @@ struct Grab: Equatable {
 /// What a key does on the board (when no text field is being typed in).
 enum ListKey: Equatable {
     case down, up, left, right, first, last, moveLeft, moveRight, moveUp, moveDown
-    case activate, dueDate, edit, top, delete, add, find, palette, refresh
+    case activate, finish, dueDate, edit, top, delete, new, find, palette, refresh
 }
 
 /// Key codes that do not come as characters.
@@ -343,11 +343,11 @@ func listKey(chars: String, keyCode: UInt16) -> ListKey? {
     case "K": return .moveUp
     case "g": return .first
     case "G": return .last
-    case "x": return .activate
+    case "x": return .finish
     case "d": return .dueDate
     case "e": return .edit
     case "t": return .top
-    case "a", "i", "n": return .add
+    case "n", "a": return .new
     case "f", "/": return .find
     case ":": return .palette
     case "r": return .refresh
@@ -358,11 +358,24 @@ func listKey(chars: String, keyCode: UInt16) -> ListKey? {
 /// Where the keyboard is: the list (h/j/k/l work), the input at the top, or a row being edited.
 /// Tab switches between the input and the list.
 enum Focus: Hashable {
-    case list, add, editText(Int), editDue(Int)
+    /// `.add` is the input at the top (find); `.newCard(column)` is a new card being written in a column.
+    case list, add, editText(Int), editDue(Int), newCard(Int)
 
     func tabbed(back: Bool) -> Focus {
         self == .add ? .list : .add
     }
+}
+
+/// n makes a new card in the column you are on. To do and In progress keep it there; anywhere else
+/// (Done, Linear) it goes to To do.
+func newCardColumn(_ current: BoardColumn?) -> BoardColumn {
+    current == .doing ? .doing : .todo
+}
+
+/// The id in the CLI's answer to `add` ("added #12: …").
+func addedID(_ output: String) -> Int? {
+    guard let r = output.range(of: #"#(\d+)"#, options: .regularExpression) else { return nil }
+    return Int(output[r].dropFirst())
 }
 
 /// "Buy milk @tomorrow 9:00" → ("Buy milk", "tomorrow 9:00"). The deadline is what follows the last " @".
@@ -414,11 +427,11 @@ struct ModifierTap {
 
 /// Everything that would otherwise need the mouse.
 enum Command: CaseIterable, Equatable {
-    case add, refresh, linear, copyInstructions, revealFile, accessibility, toggleMenuBar, toggleLogin, quit
+    case new, refresh, linear, copyInstructions, revealFile, accessibility, toggleMenuBar, toggleLogin, quit
 
     var title: String {
         switch self {
-        case .add: return tr("Add a to-do", "ToDo を足す")
+        case .new: return tr("New to-do", "新しく作る")
         case .refresh: return tr("Refresh", "更新")
         case .linear: return tr("Linear settings (API key, current cycle)", "Linear の設定（API キー・今のサイクル）")
         case .copyInstructions: return tr("Copy instructions for Claude Code", "Claude Code 向けの指示をコピー")
@@ -432,7 +445,7 @@ enum Command: CaseIterable, Equatable {
 
     var key: String? {
         switch self {
-        case .add: return "a"
+        case .new: return "n"
         case .refresh: return "r"
         default: return nil
         }
