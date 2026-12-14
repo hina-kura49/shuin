@@ -137,13 +137,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         UNUserNotificationCenter.current().delegate = self
         registerHotKey()
         // While the panel is open, keys go to the model first (j/k, Tab, Esc …)
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] e in
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] e in
             guard let self else { return e }
-            if e.type == .flagsChanged && self.panel.isVisible {
-                // Shift alone (not ⌘⇧) grabs the selected card
-                let f = e.modifierFlags.intersection([.shift, .command, .control, .option])
-                let grab = f == [.shift] && self.model.focus == .list && !self.model.paletteOpen
-                if self.model.grabbing != grab { self.model.grabbing = grab }
+            if e.type == .keyUp {
+                if self.panel.isVisible { self.model.handleKeyUp(e) }
+                return e
             }
             if self.feedTap(e) { return e }
             guard e.type == .keyDown, self.panel.isVisible else { return e }
@@ -238,7 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
 
     func hidePanel() {
         model.focus = .list
-        model.grabbing = false
+        model.grab.drop()
         panel.orderOut(nil)
         NSApp.hide(nil)  // give the previous app its place back
     }

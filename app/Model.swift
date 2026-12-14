@@ -283,10 +283,37 @@ func swapNeighbor(_ sel: NavItem?, in cols: [[NavItem]], dir: Int) -> (Int, Int)
     return (id, other)
 }
 
+/// Grabbing a card with Space. Hold Space and press h/j/k/l to carry it, let go to drop it; or tap
+/// Space to pick it up, move it, and tap Space again (or Enter / Esc) to put it down.
+struct Grab: Equatable {
+    private(set) var active = false
+    private var held = false
+    private var moved = false
+
+    mutating func spaceDown(canGrab: Bool) {
+        if active && !held {
+            self = Grab()            // tapped again: put it down
+        } else if !active && canGrab {
+            active = true
+            held = true
+            moved = false
+        }
+    }
+
+    mutating func spaceUp() {
+        guard held else { return }
+        held = false
+        if moved { self = Grab() }   // carried while holding: let go drops it
+    }
+
+    mutating func didMove() { if active { moved = true } }
+    mutating func drop() { self = Grab() }
+}
+
 /// What a key does on the board (when no text field is being typed in).
 enum ListKey: Equatable {
     case down, up, left, right, first, last, moveLeft, moveRight, moveUp, moveDown
-    case activate, dueDate, edit, top, delete, add, search, palette, refresh
+    case activate, dueDate, edit, top, delete, add, find, palette, refresh
 }
 
 /// Key codes that do not come as characters.
@@ -301,7 +328,7 @@ func listKey(chars: String, keyCode: UInt16) -> ListKey? {
     case KeyCode.up: return .up
     case KeyCode.left: return .left
     case KeyCode.right: return .right
-    case KeyCode.enter, KeyCode.space: return .activate
+    case KeyCode.enter: return .activate
     case KeyCode.delete: return .delete
     default: break
     }
@@ -321,7 +348,7 @@ func listKey(chars: String, keyCode: UInt16) -> ListKey? {
     case "e": return .edit
     case "t": return .top
     case "a", "i", "n": return .add
-    case "/": return .search
+    case "f", "/": return .find
     case ":": return .palette
     case "r": return .refresh
     default: return nil

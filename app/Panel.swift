@@ -1,8 +1,8 @@
 // The launcher window: an input at the top, a board below (To do · In progress · Done · Linear),
 // and a bar of keys at the bottom. Everything works from the keyboard: h/j/k/l move between cards,
 // H/L move the card to the next column, x or Enter finishes, d sets the deadline, e edits, t moves to
-// the top, ⌫ twice deletes, a or / types in the input (it filters, Enter adds, "@tomorrow 9:00" sets a
-// deadline), Tab switches input ↔ board, ⌘K or : opens the command palette, Esc closes.
+// the top, Space grabs a card (then h/j/k/l carry it), ⌫ twice deletes, a adds ("@tomorrow 9:00" sets a
+// deadline), f finds, Tab switches input ↔ board, ⌘K or : opens the command palette, Esc closes.
 import AppKit
 import SwiftUI
 
@@ -24,11 +24,13 @@ final class AppModel: ObservableObject {
     @Published var focus: Focus = .list
     @Published var draft = ""          // the text of the card being edited (text or deadline)
     @Published var newText = ""         // the input at the top: filters the board, Enter adds
+    @Published var finding = false      // f: the input only searches (Enter goes back to the board)
     @Published var pendingDelete: Int?  // ⌫ once marks, ⌫ again deletes
     @Published var paletteOpen = false  // ⌘K or ":" — every other action, by keyboard
     @Published var paletteIndex = 0
-    /// Shift is held: the selected card is "grabbed" and H/J/K/L move it.
-    @Published var grabbing = false
+    /// Space grabs the selected card; while grabbed, h/j/k/l move the card instead of the selection.
+    @Published var grab = Grab()
+    var grabbing: Bool { grab.active }
     /// After moving a card, keep it selected in its new column once the list comes back.
     private var follow: NavItem?
     var runCommand: (Command) -> Void = { _ in }
@@ -197,6 +199,16 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Enter in the input: add the to-do, or (after f) go back to the board on the first match.
+    func submitInput() {
+        if finding {
+            focus = .list
+            selection = gridMoved(nil, in: columns, dx: 0, dy: 0)
+        } else {
+            add()
+        }
+    }
+
     /// Typing filters the board; keep a matching card selected.
     func queryChanged() {
         if gridPosition(selection, in: columns) == nil { selection = gridMoved(nil, in: columns, dx: 0, dy: 0) }
@@ -218,7 +230,7 @@ final class AppModel: ObservableObject {
     func run(_ c: Command) {
         paletteOpen = false
         switch c {
-        case .add: focus = .add
+        case .add: finding = false; focus = .add
         case .refresh: refresh(); refreshLinear(force: true)
         default: runCommand(c)
         }
@@ -244,6 +256,11 @@ final class AppModel: ObservableObject {
 
     // MARK: keys
 
+    /// Letting go of Space drops a card that was carried while holding it.
+    func handleKeyUp(_ e: NSEvent) {
+        if e.keyCode == KeyCode.space { grab.spaceUp() }
+    }
+
     /// Handle a key typed while the window is open. Returns false to let a text field have it.
     /// Whether a text field is in use is decided by `focus` (the model), not by AppKit's first
     /// responder, so h/j/k/l never end up typed into the input by accident.
@@ -254,12 +271,17 @@ final class AppModel: ObservableObject {
             openPalette(); return true
         }
         if e.keyCode == KeyCode.escape {
-            if focus == .add && !newText.isEmpty {
+            if grab.active {
+                grab.drop()
+            } else if focus == .add && !newText.isEmpty {
                 newText = ""
             } else if focus != .list {
                 focus = .list
             } else if pendingDelete != nil {
                 pendingDelete = nil
+            } else if !newText.isEmpty {
+                newText = ""          // clear the search
+                finding = false
             } else {
                 close()
             }
@@ -282,6 +304,25 @@ final class AppModel: ObservableObject {
         if focus != .list { return false }
         guard mods.isEmpty else { return false }
         if typing { NSApp.keyWindow?.makeFirstResponder(nil) }  // a stray focused field must not eat h/j/k/l
+        if e.keyCode == KeyCode.space {
+            if !e.isARepeat {
+                let canGrab: Bool
+                if case .todo = selection { canGrab = true } else { canGrab = false }
+                grab.spaceDown(canGrab: canGrab)
+            }
+            return true
+        }
+        if grab.active {
+            switch listKey(chars: e.characters ?? "", keyCode: e.keyCode) {
+            case .left, .moveLeft: moveCard(dir: -1); grab.didMove()
+            case .right, .moveRight: moveCard(dir: 1); grab.didMove()
+            case .down, .moveDown: moveCardVertically(dir: 1); grab.didMove()
+            case .up, .moveUp: moveCardVertically(dir: -1); grab.didMove()
+            case .activate: grab.drop()
+            default: break
+            }
+            return true
+        }
         guard let key = listKey(chars: e.characters ?? "", keyCode: e.keyCode) else { return true }
         if key != .delete { pendingDelete = nil }
         let cols = columns
@@ -296,7 +337,8 @@ final class AppModel: ObservableObject {
         case .moveRight: moveCard(dir: 1)
         case .moveDown: moveCardVertically(dir: 1)
         case .moveUp: moveCardVertically(dir: -1)
-        case .add, .search: focus = .add
+        case .add: finding = false; focus = .add
+        case .find: finding = true; focus = .add
         case .palette: openPalette()
         case .refresh: refresh(); refreshLinear(force: true)
         case .activate:
@@ -389,13 +431,23 @@ struct PanelView: View {
     private var input: some View {
         HStack(spacing: 10) {
             // Only takes keys after a or / (or a click), so h/j/k/l always move on the board
-            TextField(tr("Add or search…  (a)", "書く・探す…（a）"), text: $model.newText)
+            Image(systemName: model.finding ? "magnifyingglass" : "plus")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(model.focus == .add ? .primary : Look.faint)
+                .frame(width: 16)
+            TextField(model.finding ? tr("Find…", "探す…") : tr("Add a to-do…  (a)   Find  (f)", "足す…（a）　探す（f）"),
+                      text: $model.newText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 17))
                 .focused($field, equals: .add)
                 .disabled(model.focus != .add)
-                .onSubmit(model.add)
-            if let due = splitDue(model.newText).due {
+                .onSubmit(model.submitInput)
+            if model.finding {
+                if !model.newText.isEmpty {
+                    Text(tr("\(model.columns.reduce(0) { $0 + $1.count }) found", "\(model.columns.reduce(0) { $0 + $1.count }) 件"))
+                        .font(.system(size: 12)).foregroundColor(Look.faint)
+                }
+            } else if let due = splitDue(model.newText).due {
                 Text(due).font(.system(size: 12, weight: .medium)).foregroundColor(Look.accent)
             } else if model.focus == .add {
                 Text(tr("@ for a deadline", "@ で期限")).font(.system(size: 12)).foregroundColor(Look.faint)
@@ -404,7 +456,7 @@ struct PanelView: View {
         .padding(.horizontal, 20)
         .frame(height: 54)
         .contentShape(Rectangle())
-        .onTapGesture { model.focus = .add }
+        .onTapGesture { model.finding = false; model.focus = .add }
     }
 
     // MARK: board
@@ -566,13 +618,16 @@ struct PanelView: View {
     /// Only the few keys that matter for where you are.
     private var hints: [(String, String)] {
         if model.paletteOpen { return [("↵", tr("Run", "実行")), ("esc", tr("Back", "戻る"))] }
-        if model.grabbing, case .todo = model.selection {
-            return [("⇧ H J K L", tr("Move the card", "カードを動かす")), ("⇧", tr("Let go to drop", "離すと置く"))]
+        if model.grabbing {
+            return [("hjkl", tr("Move the card", "カードを動かす")), ("space", tr("Drop", "置く"))]
+        }
+        if model.focus == .add && model.finding {
+            return [("↵", tr("To the board", "ボードへ")), ("esc", tr("Clear", "やめる"))]
         }
         if model.focus == .add { return [("↵", tr("Add", "足す")), ("⇥", tr("Board", "ボードへ")), ("esc", tr("Leave", "抜ける"))] }
         switch model.selection {
-        case .todo: return [("hjkl", tr("Move", "移動")), ("⇧", tr("Grab", "つかむ")), ("x", tr("Done", "完了")),
-                            ("d", tr("Due", "期限")), ("a", tr("Add", "足す")), ("⌘K", tr("Commands", "コマンド"))]
+        case .todo: return [("hjkl", tr("Move", "移動")), ("space", tr("Grab", "つかむ")), ("x", tr("Done", "完了")),
+                            ("d", tr("Due", "期限")), ("a", tr("Add", "足す")), ("f", tr("Find", "探す")), ("⌘K", tr("Commands", "コマンド"))]
         case .done: return [("hjkl", tr("Move", "移動")), ("x", tr("Undo", "戻す")), ("⌘K", tr("Commands", "コマンド"))]
         case .linear: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("⌘K", tr("Commands", "コマンド"))]
         case nil: return [("a", tr("Add", "足す")), ("⌘K", tr("Commands", "コマンド"))]
