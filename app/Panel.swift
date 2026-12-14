@@ -27,6 +27,8 @@ final class AppModel: ObservableObject {
     @Published var finding = false      // f: the input only searches (Enter goes back to the board)
     @Published var pendingDelete: Int?  // ⌫ once marks, ⌫ again deletes
     @Published var paletteOpen = false  // ⌘K or ":" — every other action, by keyboard
+    /// ? — every key, for when you do not remember (also shown the first time)
+    @Published var helpOpen = false
     @Published var paletteIndex = 0
     /// Space grabs the selected card; while grabbed, h/j/k/l move the card instead of the selection.
     @Published var grab = Grab()
@@ -591,12 +593,18 @@ final class AppModel: ObservableObject {
     func run(_ c: Command) {
         paletteOpen = false
         switch c {
+        case .help: openHelp()
         case .new: startNew()
         case .spaces: openSpaces()
         case .columns: openSettings()
         case .refresh: refresh(); refreshLinear(force: true)
         default: runCommand(c)
         }
+    }
+
+    func openHelp() {
+        paletteOpen = false; sortOpen = false; spacesOpen = false; settingsOpen = false; detail = nil
+        helpOpen = true
     }
 
     /// j/k or ↑/↓ move, Enter or a number runs, Esc closes.
@@ -629,6 +637,11 @@ final class AppModel: ObservableObject {
     /// responder, so h/j/k/l never end up typed into the input by accident.
     func handleKey(_ e: NSEvent, typing: Bool) -> Bool {
         let mods = e.modifierFlags.intersection([.command, .control, .option])
+        if helpOpen {
+            // any key closes it; ⌘ keys still do their thing
+            helpOpen = false
+            return !mods.contains(.command)
+        }
         if paletteOpen { return paletteKey(e) }
         if sortOpen { return sortKey(e) }
         if spacesOpen && focus != .spaceName { return spacesKey(e) }
@@ -767,6 +780,7 @@ final class AppModel: ObservableObject {
         case .new: startNew()
         case .find: finding = true; focus = .add
         case .palette: openPalette()
+        case .help: openHelp()
         case .refresh: refresh(); refreshLinear(force: true)
         case .finish:
             switch selection {
@@ -868,7 +882,9 @@ struct PanelView: View {
             input
             Rectangle().fill(Look.hairline).frame(height: 1)
             Group {
-                if model.paletteOpen {
+                if model.helpOpen {
+                    HelpView().frame(maxHeight: .infinity, alignment: .top)
+                } else if model.paletteOpen {
                     palette.frame(maxHeight: .infinity, alignment: .top)
                 } else if model.sortOpen {
                     sortPicker.frame(maxHeight: .infinity, alignment: .top)
@@ -963,6 +979,9 @@ struct PanelView: View {
                 ToolbarButton(icon: "command", label: tr("Commands", "コマンド"), key: "⌘K") {
                     model.sortOpen = false
                     if model.paletteOpen { model.paletteOpen = false } else { model.openPalette() }
+                }
+                ToolbarButton(icon: "questionmark.circle", label: tr("Keys", "使い方"), key: "?") {
+                    if model.helpOpen { model.helpOpen = false } else { model.openHelp() }
                 }
             }
         }
@@ -1244,6 +1263,7 @@ struct PanelView: View {
 
     /// Only the few keys that matter for where you are.
     private var hints: [(String, String)] {
+        if model.helpOpen { return [(tr("any key", "どのキーでも"), tr("Close", "閉じる"))] }
         if model.paletteOpen { return [("↵", tr("Run", "実行")), ("esc", tr("Back", "戻る"))] }
         if model.sortOpen { return [("j k", tr("Choose", "選ぶ")), ("↵", tr("Sort", "並べる")), ("esc", tr("Back", "戻る"))] }
         if model.focus == .spaceName { return [("↵", tr("Make", "作る")), ("esc", tr("Cancel", "やめる"))] }
@@ -1540,6 +1560,43 @@ struct PriorityChip: View {
             .padding(.horizontal, 5).frame(height: 20)
             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(priority == 1 ? Look.accent.opacity(0.6) : Look.hairline, lineWidth: 1))
             .help(priorityName(priority))
+    }
+}
+
+/// ?: every key in four groups, with the first steps on top.
+struct HelpView: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(tr("Everything works from the keyboard", "操作はすべてキーボードで"))
+                    .font(.system(size: 17, weight: .semibold))
+                Text(tr("Tap ⌘⇧ (or ⌃⇧T) anywhere to open this window, and Esc to put it away. Press n to write a card; \"@tomorrow 9:00\" at the end sets a deadline.",
+                        "どこからでも ⌘⇧（または ⌃⇧T）でこの窓が開き、Esc でしまえます。n でカードを書き、最後に「@明日 9時」と書くと期限になります。"))
+                    .font(.system(size: 12.5)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(alignment: .top, spacing: 28) {
+                ForEach(Array(helpSections.enumerated()), id: \.offset) { _, sec in
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text(sec.title).font(.system(size: 10.5, weight: .semibold)).foregroundColor(Look.accent)
+                        ForEach(Array(sec.keys.enumerated()), id: \.offset) { _, k in
+                            HStack(spacing: 10) {
+                                Text(k.0).font(.system(size: 11.5, weight: .medium, design: .rounded))
+                                    .padding(.horizontal, 6).frame(minWidth: 26, minHeight: 21)
+                                    .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.07)))
+                                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.primary.opacity(0.12)))
+                                    .frame(width: 70, alignment: .leading)
+                                Text(k.1).font(.system(size: 12.5)).lineLimit(1)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            Text(tr("Claude Code can add cards too: ⌘K → Copy instructions for Claude Code, and paste them into CLAUDE.md.",
+                    "Claude Code からも足せます：⌘K →「Claude Code 向けの指示をコピー」を CLAUDE.md に貼ってください。"))
+                .font(.system(size: 12)).foregroundColor(Look.faint)
+        }
+        .padding(.horizontal, 28).padding(.vertical, 24)
     }
 }
 

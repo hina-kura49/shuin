@@ -17,6 +17,7 @@ rm -rf "$out"
 mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
 cp "$root/app/Info.plist" "$out/Contents/Info.plist"
 cp "$root/LICENSE" "$out/Contents/Resources/"
+cp "$root/app/AppIcon.icns" "$out/Contents/Resources/AppIcon.icns"
 
 # "shuin" would clash with "Shuin" on a case-insensitive filesystem, so use shuin-cli
 if [[ "$mode" == "--universal" ]]; then

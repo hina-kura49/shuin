@@ -17,7 +17,7 @@ let remindSeconds: TimeInterval = 30
 let linearSeconds: TimeInterval = 300
 let loginAskedKey = "loginItemRegistered"
 let menuBarKey = "showMenuBarItem"
-let welcomedKey = "launcherWelcomed"
+let welcomedKey = "shuinWelcomed"
 let accessibilityAskedKey = "accessibilityAsked"
 /// Read with: log show --last 10m --predicate 'subsystem == "com.github.hina-kura49.shuin"'
 let logger = Logger(subsystem: "com.github.hina-kura49.shuin", category: "app")
@@ -172,7 +172,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         // The first time, show the window so it is clear where the app went (there is no menu bar item)
         if !UserDefaults.standard.bool(forKey: welcomedKey) {
             UserDefaults.standard.set(true, forKey: welcomedKey)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.showPanel() }
+            // with the keys on show, so it is clear how to use it
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.showPanel(); self.model.openHelp() }
         }
         model.refresh()
         model.refreshLinear()
@@ -353,7 +354,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             let svc = SMAppService.mainApp
             if svc.status == .enabled { try? svc.unregister() } else { try? svc.register() }
         case .quit: NSApp.terminate(nil)
-        case .new, .spaces, .columns, .refresh: break  // handled by the model
+        case .help, .new, .spaces, .columns, .refresh: break  // handled by the model
         }
     }
 

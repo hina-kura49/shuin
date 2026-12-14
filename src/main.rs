@@ -33,6 +33,7 @@ Usage (add --space NAME before the command to use another workspace; main by def
   shuin remind                               print (as JSON) the to-dos whose reminder is due now,
                                                and mark them as reminded
   shuin path                                 print where the list is saved
+  shuin guide                                how to use Shuin, written for AI agents
 
   shuin space                                list the workspaces (separate boards)
   shuin space add NAME                       add a workspace
@@ -317,6 +318,7 @@ fn run(args: &[String]) -> Result<String, String> {
         }
         "path" => Ok(store.file().display().to_string()),
         "help" | "-h" | "--help" => Ok(HELP.trim_end().to_string()),
+        "guide" => Ok(include_str!("guide.md").trim_end().to_string()),
         "version" | "-V" | "--version" => Ok(format!("shuin {}", env!("CARGO_PKG_VERSION"))),
         other => Err(format!("unknown command '{other}' (see shuin help)")),
     }

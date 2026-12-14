@@ -260,25 +260,46 @@ func barTitle(_ s: Snapshot, _ o: BarOptions, linearCount: Int?) -> String {
 /// The text to paste into CLAUDE.md so Claude Code adds to the list.
 func claudeInstructions(cliPath: String) -> String {
     tr("""
-    ## To-do list (shuin)
-    My to-do list is shown in the macOS menu bar. Use this command to keep it current:
-    - Add: `\(cliPath) add --from claude "what to do"` (`--top` to make it the next one, `--due "12/20 15:00"` for a deadline)
+    ## To-do board (Shuin)
+    My to-dos are on a board in the Shuin app. Keep it current with this command:
+    - Add: `\(cliPath) add --from claude "what to do"` (`--top` to make it the next one, `--due "12/20 15:00"` for a real deadline)
     - See: `\(cliPath) list`
-    - Finish: `\(cliPath) done ID`
-    - Deadline: `\(cliPath) due ID "tomorrow 9:00"` (`none` to remove)
+    - Finish: `\(cliPath) done ID` (only what you added and finished)
+    - Details, priority, repeat, columns and workspaces: run `\(cliPath) guide` once.
     When you find something I should do later (a follow-up, a check, something waiting on me), add it.
-    Keep each item short, one line, and say what to do. Add a deadline only when there is a real one.
+    Keep each one short, on one line, and say what to do. Check `list` first so it is not added twice.
     """, """
-    ## ToDo（shuin）
-    私の ToDo は Mac のメニューバーに出ています。次のコマンドで更新してください。
-    - 足す: `\(cliPath) add --from claude "やること"`（次にやるものは `--top`、期限は `--due "12/20 15:00"`）
+    ## ToDo のボード（Shuin）
+    私の ToDo は Shuin というアプリのボードに出ています。次のコマンドで更新してください。
+    - 足す: `\(cliPath) add --from claude "やること"`（次にやるものは `--top`、本当の期限があるときだけ `--due "12/20 15:00"`）
     - 見る: `\(cliPath) list`
-    - 終える: `\(cliPath) done 番号`
-    - 期限: `\(cliPath) due 番号 "明日 9:00"`（外すときは `none`）
+    - 終える: `\(cliPath) done 番号`（自分で足して、自分で終えたものだけ）
+    - 説明・緊急度・繰り返し・列・ワークスペースの使い方は、最初に一度 `\(cliPath) guide` を読んでください。
     作業の中で、あとで私がやること（続きの作業・確認・私の返事待ちのもの）が出てきたら足してください。
-    1 件は短く 1 行で、何をするかが分かるように書いてください。期限は本当にあるときだけ付けてください。
+    1 件は短く 1 行で、何をするかが分かるように。同じものを二度足さないよう、先に `list` を見てください。
     """)
 }
+
+/// The keys, in groups, for the help screen (?).
+let helpSections: [(title: String, keys: [(String, String)])] = [
+    (tr("Move", "移動"), [
+        ("h j k l", tr("Move between cards", "カードを移る")), ("g  G", tr("First / last", "列の最初・最後")),
+        ("↵", tr("Open the card", "カードを開く")), ("f", tr("Find", "探す")), ("esc", tr("Back / put away", "戻る・しまう")),
+    ]),
+    (tr("Cards", "カード"), [
+        ("n", tr("New card in this column", "この列に新しく")), ("x", tr("Finish", "完了")), ("e", tr("Edit the title", "題を直す")),
+        ("d", tr("Deadline", "期限")), ("p", tr("Priority", "緊急度")), ("r", tr("Repeat", "繰り返し")),
+        ("t", tr("To the top", "一番上へ")), ("⌫ ⌫", tr("Delete", "消す")),
+    ]),
+    (tr("Carry", "運ぶ"), [
+        ("space", tr("Grab the card", "カードをつかむ")), ("h j k l", tr("Carry it", "運ぶ")),
+        ("space", tr("Put it down", "離す")), ("H L", tr("To the next column", "となりの列へ")),
+    ]),
+    (tr("Board", "ボード"), [
+        ("s", tr("Sort", "並び替え")), ("w", tr("Workspaces", "ワークスペース")), ("⇧ space", tr("New workspace", "新しいワークスペース")),
+        ("⌘ ,", tr("Statuses (columns)", "ステータス（列）")), ("⌘ K", tr("Commands", "コマンド")), ("?", tr("This list", "この一覧")),
+    ]),
+]
 
 // MARK: - Board and keyboard
 
@@ -451,7 +472,7 @@ struct Grab: Equatable {
 /// What a key does on the board (when no text field is being typed in).
 enum ListKey: Equatable {
     case down, up, left, right, first, last, moveLeft, moveRight, moveUp, moveDown
-    case activate, finish, dueDate, priority, repeats, sort, spaces, edit, top, delete, new, find, palette, refresh
+    case help, activate, finish, dueDate, priority, repeats, sort, spaces, edit, top, delete, new, find, palette, refresh
 }
 
 /// Key codes that do not come as characters.
@@ -491,6 +512,7 @@ func listKey(chars: String, keyCode: UInt16) -> ListKey? {
     case "n", "a": return .new
     case "f", "/": return .find
     case ":": return .palette
+    case "?": return .help
     case "r": return .repeats
     default: return nil
     }
@@ -623,10 +645,11 @@ struct ModifierTap {
 
 /// Everything that would otherwise need the mouse.
 enum Command: CaseIterable, Equatable {
-    case new, spaces, columns, refresh, linear, copyInstructions, revealFile, accessibility, toggleMenuBar, toggleLogin, quit
+    case help, new, spaces, columns, refresh, linear, copyInstructions, revealFile, accessibility, toggleMenuBar, toggleLogin, quit
 
     var title: String {
         switch self {
+        case .help: return tr("Keys and how to use it", "キーと使い方")
         case .new: return tr("New to-do", "新しく作る")
         case .spaces: return tr("Workspaces (switch, new)", "ワークスペース（切り替え・新しく）")
         case .columns: return tr("Statuses (add, rename, reorder, remove)", "ステータスの設定（足す・名前・種類・並び・消す）")
@@ -643,6 +666,7 @@ enum Command: CaseIterable, Equatable {
 
     var key: String? {
         switch self {
+        case .help: return "?"
         case .new: return "n"
         case .spaces: return "w"
         case .columns: return "⌘,"

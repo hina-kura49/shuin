@@ -143,3 +143,27 @@ fn deadlines() {
     assert!(e.out(&["list"]).starts_with("[ ] #2"));
     assert!(!e.run(&["swap", "1"]).status.success());
 }
+
+#[test]
+fn repeat_and_guide() {
+    let e = Env::new("repeat");
+    assert!(e.out(&["guide"]).contains("shuin add --from claude"));
+    assert_eq!(
+        e.out(&["add", "--repeat", "毎週", "weekly review"]),
+        "added #1: weekly review"
+    );
+    assert_eq!(e.out(&["done", "1"]), "done #1 (next: #2)");
+    assert_eq!(e.out(&["list"]).matches("weekly review").count(), 1);
+    let json: serde_json::Value = serde_json::from_str(&e.out(&["json"])).unwrap();
+    let next = json["todos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == 2)
+        .unwrap()
+        .clone();
+    assert_eq!(next["repeat"], "weekly");
+    assert!(next["due"].is_string());
+    assert!(!e.run(&["repeat", "2", "sometimes"]).status.success());
+    assert_eq!(e.out(&["repeat", "2", "none"]), "#2 does not repeat");
+}
