@@ -131,6 +131,99 @@ impl<'de> Deserialize<'de> for Due {
 /// and in Japanese `今日` `明日` `明後日` `12月20日` `金` `金曜` `金曜日`. A month/day that has passed is
 /// next year's; a weekday is the next one, today included.
 /// Times: `15:00` `9:30` `15時` `15時30分`. A time alone means today, or tomorrow if it has passed.
+/// How a to-do repeats. Finishing it makes the next one, due at the next time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Repeat {
+    Daily,
+    /// Monday to Friday.
+    Weekdays,
+    Weekly,
+    Monthly,
+    /// Every N days.
+    Days(u16),
+}
+
+impl Repeat {
+    /// daily / weekdays / weekly / monthly / every 3 days, and 毎日・平日・毎週・毎月・3日ごと (also +3d).
+    pub fn parse(input: &str) -> Result<Option<Repeat>, String> {
+        let s = input.trim().to_lowercase().replace(' ', "");
+        let r = match s.as_str() {
+            "" | "none" | "no" | "off" | "なし" => return Ok(None),
+            "daily" | "everyday" | "毎日" => Repeat::Daily,
+            "weekdays" | "weekday" | "平日" | "平日毎日" => Repeat::Weekdays,
+            "weekly" | "everyweek" | "毎週" => Repeat::Weekly,
+            "monthly" | "everymonth" | "毎月" => Repeat::Monthly,
+            _ => {
+                let n = s
+                    .strip_prefix("every:")
+                    .or_else(|| s.strip_prefix("every").and_then(|r| r.strip_suffix("days")))
+                    .or_else(|| s.strip_prefix("every").and_then(|r| r.strip_suffix('d')))
+                    .or_else(|| s.strip_prefix('+').and_then(|r| r.strip_suffix('d')))
+                    .or_else(|| s.strip_suffix("日ごと"))
+                    .or_else(|| s.strip_suffix("日おき"))
+                    .and_then(|n| n.parse::<u16>().ok())
+                    .filter(|n| *n >= 1)
+                    .ok_or_else(|| {
+                        format!("'{input}' is not a repeat (daily, weekdays, weekly, monthly, every 3 days)")
+                    })?;
+                if n == 1 {
+                    Repeat::Daily
+                } else {
+                    Repeat::Days(n)
+                }
+            }
+        };
+        Ok(Some(r))
+    }
+
+    /// As saved: daily, weekdays, weekly, monthly, every:3.
+    pub fn key(&self) -> String {
+        match self {
+            Repeat::Daily => "daily".into(),
+            Repeat::Weekdays => "weekdays".into(),
+            Repeat::Weekly => "weekly".into(),
+            Repeat::Monthly => "monthly".into(),
+            Repeat::Days(n) => format!("every:{n}"),
+        }
+    }
+
+    fn step(&self, d: Date) -> Date {
+        let next = match self {
+            Repeat::Daily => d.checked_add(1.day()),
+            Repeat::Weekdays => {
+                let mut n = d.checked_add(1.day());
+                while let Ok(x) = n {
+                    if !matches!(x.weekday(), Weekday::Saturday | Weekday::Sunday) {
+                        break;
+                    }
+                    n = x.checked_add(1.day());
+                }
+                n
+            }
+            Repeat::Weekly => d.checked_add(1.week()),
+            Repeat::Monthly => d.checked_add(1.month()),
+            Repeat::Days(n) => d.checked_add((*n as i64).days()),
+        };
+        next.unwrap_or(d)
+    }
+
+    /// The deadline of the next one: one step after `from` (the deadline, or the day it was finished
+    /// when there was none), and never before today. The time of day is kept.
+    pub fn next(&self, from: Option<Due>, today: Date) -> Due {
+        let base = from.map(|d| d.date).unwrap_or(today);
+        let mut d = self.step(base);
+        let mut guard = 0;
+        while d < today && guard < 10_000 {
+            d = self.step(d);
+            guard += 1;
+        }
+        Due {
+            date: d,
+            time: from.and_then(|f| f.time),
+        }
+    }
+}
+
 pub fn parse(input: &str, now: Now) -> Result<Option<Due>, String> {
     let s = input.trim().to_lowercase();
     if matches!(s.as_str(), "" | "none" | "no" | "clear" | "なし" | "無し") {
@@ -258,6 +351,57 @@ fn weekday(s: &str) -> Option<Weekday> {
 mod tests {
     use super::*;
     use jiff::civil::date;
+
+    #[test]
+    fn repeats() {
+        assert_eq!(Repeat::parse("毎週").unwrap(), Some(Repeat::Weekly));
+        assert_eq!(
+            Repeat::parse("every 3 days").unwrap(),
+            Some(Repeat::Days(3))
+        );
+        assert_eq!(Repeat::parse("3日ごと").unwrap(), Some(Repeat::Days(3)));
+        assert_eq!(Repeat::parse("every:1").unwrap(), Some(Repeat::Daily));
+        assert_eq!(Repeat::parse("なし").unwrap(), None);
+        assert!(Repeat::parse("sometimes").is_err());
+        assert_eq!(Repeat::Days(3).key(), "every:3");
+        let today = date(2026, 12, 14); // Monday
+        let fri = Due {
+            date: date(2026, 12, 18),
+            time: Some(Time::new(15, 0, 0, 0).unwrap()),
+        };
+        let n = Repeat::Weekdays.next(Some(fri), today);
+        assert_eq!(
+            (n.date, n.time),
+            (date(2026, 12, 21), fri.time),
+            "Friday → Monday, time kept"
+        );
+        assert_eq!(
+            Repeat::Weekly.next(None, today).date,
+            date(2026, 12, 21),
+            "no deadline: from today"
+        );
+        assert_eq!(
+            Repeat::Monthly
+                .next(
+                    Some(Due {
+                        date: date(2027, 1, 31),
+                        time: None
+                    }),
+                    today
+                )
+                .date,
+            date(2027, 2, 28)
+        );
+        let old = Due {
+            date: date(2026, 12, 1),
+            time: None,
+        };
+        assert_eq!(
+            Repeat::Daily.next(Some(old), today).date,
+            today,
+            "never in the past"
+        );
+    }
 
     // Monday 2026-12-14, 10:30
     fn now() -> Now {

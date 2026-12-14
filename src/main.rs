@@ -1,5 +1,5 @@
 use std::process::ExitCode;
-use todobar::due::{self, Now};
+use todobar::due::{self, Now, Repeat};
 use todobar::{
     Error, Kind, List, MAIN_SPACE, Store, Todo, data_dir, now, parse_priority, priority_name,
     space_dir, space_name, spaces,
@@ -9,7 +9,7 @@ const HELP: &str = "\
 todobar - a to-do list in the macOS menu bar
 
 Usage (add --space NAME before the command to use another workspace; main by default):
-  todobar add [--top] [--due WHEN] [--priority P] [--from NAME] TEXT...
+  todobar add [--top] [--due WHEN] [--priority P] [--repeat R] [--from NAME] TEXT...
                                                add a to-do (--top: make it the next one)
   todobar list [--all] [--json]                show open to-dos (--all: finished ones too)
   todobar done ID...                           mark as done
@@ -22,6 +22,8 @@ Usage (add --space NAME before the command to use another workspace; main by def
                                                no TEXT removes them)
   todobar due ID WHEN                          set the deadline (WHEN: none to remove it)
   todobar priority ID P                        set how urgent: urgent, high, medium, low or none
+  todobar repeat ID R                          repeat it: daily, weekdays, weekly, monthly,
+                                               every:3 (every 3 days) or none. Finishing it adds the next one
   todobar top ID                               move to the top (the next one)
   todobar swap ID OTHER                        swap the places of two to-dos
   todobar rm ID...                             delete
@@ -87,12 +89,19 @@ fn run(args: &[String]) -> Result<String, String> {
             let mut from = None;
             let mut due_arg = None;
             let mut priority = 0;
+            let mut repeat = None;
             let mut words = vec![];
             let mut it = rest.iter();
             while let Some(a) = it.next() {
                 match a.as_str() {
                     "--top" => top = true,
                     "--from" => from = Some(it.next().ok_or("--from needs a name")?.clone()),
+                    "--repeat" | "-r" => {
+                        let r = it
+                            .next()
+                            .ok_or("--repeat needs daily, weekdays, weekly or monthly")?;
+                        repeat = Repeat::parse(r)?;
+                    }
                     "--priority" | "-p" => {
                         let p = it
                             .next()
@@ -118,6 +127,7 @@ fn run(args: &[String]) -> Result<String, String> {
                     let id = l.add(&text, top, from, now())?;
                     l.set_due(id, due)?;
                     l.set_priority(id, priority)?;
+                    l.set_repeat(id, repeat)?;
                     Ok(id)
                 })
                 .map_err(s)?;
@@ -135,6 +145,21 @@ fn run(args: &[String]) -> Result<String, String> {
             Ok(match due {
                 Some(d) => format!("#{id} is due {}", d.display()),
                 None => format!("#{id} has no deadline"),
+            })
+        }
+        "repeat" => {
+            let [id, rule @ ..] = rest else {
+                return Err(
+                    "usage: todobar repeat ID daily|weekdays|weekly|monthly|\"every 3 days\"|none"
+                        .into(),
+                );
+            };
+            let id = parse_id(id)?;
+            let r = Repeat::parse(&rule.join(" "))?;
+            store.update(|l| l.set_repeat(id, r)).map_err(s)?;
+            Ok(match r {
+                Some(r) => format!("#{id} repeats: {}", r.key()),
+                None => format!("#{id} does not repeat"),
             })
         }
         "priority" | "prio" => {
@@ -186,14 +211,24 @@ fn run(args: &[String]) -> Result<String, String> {
         "done" | "undo" => {
             let ids = ids(rest)?;
             let done = cmd == "done";
-            store
-                .update(|l| ids.iter().try_for_each(|&id| l.set_done(id, done, now())))
+            let next: Vec<u64> = store
+                .update(|l| {
+                    let mut next = vec![];
+                    for &id in &ids {
+                        next.extend(l.set_done(id, done, now())?);
+                    }
+                    Ok(next)
+                })
                 .map_err(s)?;
-            Ok(format!(
+            let mut out = format!(
                 "{} {}",
                 if done { "done" } else { "reopened" },
                 join_ids(&ids)
-            ))
+            );
+            if !next.is_empty() {
+                out += &format!(" (next: {})", join_ids(&next));
+            }
+            Ok(out)
         }
         "start" | "stop" => {
             let ids = ids(rest)?;

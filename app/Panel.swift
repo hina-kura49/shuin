@@ -34,6 +34,8 @@ final class AppModel: ObservableObject {
     @Published var dueChoice = 0
     /// The highlighted choice of the priority picker (緊急・高・中・低・なし).
     @Published var priorityChoice = 0
+    /// The highlighted choice of the repeat picker (なし・毎日・平日・毎週・毎月).
+    @Published var repeatChoice = 0
     /// How the cards are ordered (s), and the picker for it.
     @Published var sort = SortOrder(rawValue: UserDefaults.standard.string(forKey: SortOrder.key) ?? "") ?? .manual
     @Published var sortOpen = false
@@ -365,6 +367,26 @@ final class AppModel: ObservableObject {
         return true
     }
 
+    func startRepeat(_ id: Int) {
+        repeatChoice = repeatChoiceIndex(todo(id)?.repeatRule)
+        focus = .editRepeat(id)
+    }
+
+    func setRepeat(_ id: Int, _ value: String) {
+        focus = .list
+        change(["repeat", String(id), value])
+    }
+
+    /// h / l pick, Enter sets, Esc cancels.
+    private func repeatKey(_ e: NSEvent, _ id: Int) -> Bool {
+        let c = e.charactersIgnoringModifiers ?? ""
+        if c == "h" || e.keyCode == KeyCode.left { repeatChoice = max(repeatChoice - 1, 0) }
+        else if c == "l" || e.keyCode == KeyCode.right { repeatChoice = min(repeatChoice + 1, repeatPresets.count - 1) }
+        else if e.keyCode == KeyCode.enter || e.keyCode == KeyCode.space { setRepeat(id, repeatPresets[repeatChoice].value) }
+        else if let n = Int(c), n >= 1, n <= repeatPresets.count { setRepeat(id, repeatPresets[n - 1].value) }
+        return true
+    }
+
     func startEdit(_ id: Int) {
         selection = .todo(id)
         draft = todo(id)?.text ?? ""
@@ -652,6 +674,8 @@ final class AppModel: ObservableObject {
             if c == "l" || e.keyCode == KeyCode.right { dueChoice = duePresetMoved(dueChoice, by: 1); return true }
         }
         if case .editPriority(let id) = focus, mods.isEmpty { return priorityKey(e, id) }
+        if case .editRepeat(let id) = focus, mods.isEmpty { return repeatKey(e, id) }
+        if mods == [.command] && e.charactersIgnoringModifiers == "r" { refresh(); refreshLinear(force: true); return true }
         // Enter confirms a one-line field here, not through the field itself: it works even when
         // AppKit has not made the field the first responder (the deadline could not be set before).
         if e.keyCode == KeyCode.enter && mods.isEmpty && !e.modifierFlags.contains(.shift) {
@@ -682,6 +706,7 @@ final class AppModel: ObservableObject {
         // typing never goes nowhere (Japanese input needs the real field; it gets focused meanwhile).
         if focus != .list && !typing && mods.isEmpty && focus != .add {
             if case .editPriority = focus { return true }
+            if case .editRepeat = focus { return true }
             if e.keyCode == KeyCode.delete {
                 if !draft.isEmpty { draft.removeLast() }
                 return true
@@ -757,6 +782,7 @@ final class AppModel: ObservableObject {
             }
         case .dueDate: if case .todo(let id) = selection { startDue(id) }
         case .priority: if case .todo(let id) = selection { startPriority(id) }
+        case .repeats: if case .todo(let id) = selection { startRepeat(id) }
         case .sort: openSort()
         case .spaces: openSpaces()
         case .edit:
@@ -791,6 +817,7 @@ final class AppModel: ObservableObject {
         case ("i", _), ("o", _), ("a", _): startNote(id)
         case ("d", _): startDue(id)
         case ("p", _): startPriority(id)
+        case ("r", _): startRepeat(id)
         case ("x", _):
             if todo(id)?.done == true { change(["undo", String(id)]) } else { change(["done", String(id)]) }
         case ("H", _), ("h", _): moveCard(dir: -1)
@@ -1228,6 +1255,7 @@ struct PanelView: View {
         if case .editText = model.focus { return [("↵", tr("Save", "保存")), ("esc", tr("Cancel", "やめる"))] }
         if case .editNote = model.focus { return [("esc", tr("Save", "保存して戻る")), ("⌘↵", tr("Save", "保存"))] }
         if case .editDue = model.focus { return [("h l", tr("Pick", "選ぶ")), ("↵", tr("Set", "決める")), ("esc", tr("Cancel", "やめる"))] }
+        if case .editRepeat = model.focus { return [("h l", tr("Pick", "選ぶ")), ("↵", tr("Set", "決める")), ("esc", tr("Cancel", "やめる"))] }
         if case .editPriority = model.focus { return [("h l", tr("Pick", "選ぶ")), ("1-4", tr("Set", "すぐ決める")), ("↵", tr("Set", "決める")), ("esc", tr("Cancel", "やめる"))] }
         if model.focus == .statusName { return [("↵", tr("Save", "保存")), ("esc", tr("Cancel", "やめる"))] }
         if model.focus == .add { return [("↵", tr("To the board", "ボードへ")), ("esc", tr("Clear", "やめる"))] }
@@ -1236,7 +1264,7 @@ struct PanelView: View {
                     ("J K", tr("Reorder", "並べ替え")), ("⌫⌫", tr("Remove", "消す")), ("esc", tr("Back", "戻る"))]
         }
         if model.detail != nil {
-            return [("e", tr("Title", "題")), ("i", tr("Details", "説明")), ("d", tr("Due", "期限")), ("p", tr("Priority", "緊急度")), ("H L", tr("Column", "列")),
+            return [("e", tr("Title", "題")), ("i", tr("Details", "説明")), ("d", tr("Due", "期限")), ("p", tr("Priority", "緊急度")), ("r", tr("Repeat", "繰り返し")), ("H L", tr("Column", "列")),
                     ("x", tr("Done", "完了")), ("esc", tr("Back", "戻る"))]
         }
         switch model.selection {
@@ -1404,9 +1432,12 @@ struct TodoCard: View {
                 DueEditor(todo: todo, model: model, field: field)
             } else if model.focus == .editPriority(todo.id) {
                 PriorityPicker(model: model)
-            } else if (todo.due != nil && !todo.done) || todo.note != nil || todo.priority != 0 {
+            } else if model.focus == .editRepeat(todo.id) {
+                RepeatPicker(model: model)
+            } else if (todo.due != nil && !todo.done) || todo.note != nil || todo.priority != 0 || todo.repeatRule != nil {
                 HStack(spacing: 6) {
                     if todo.priority != 0 { PriorityChip(priority: todo.priority) }
+                    if let r = repeatTitle(todo.repeatRule) { Chip(icon: "repeat", text: r) }
                     if let due = todo.due, !todo.done {
                         Chip(icon: "calendar", text: dueText(due),
                              color: todo.dueState == .overdue ? Look.accent : todo.dueState == .today ? .primary : Look.faint,
@@ -1509,6 +1540,28 @@ struct PriorityChip: View {
             .padding(.horizontal, 5).frame(height: 20)
             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(priority == 1 ? Look.accent.opacity(0.6) : Look.hairline, lineWidth: 1))
             .help(priorityName(priority))
+    }
+}
+
+/// r: なし・毎日・平日・毎週・毎月, picked with h / l and Enter (or 1–5).
+struct RepeatPicker: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(Array(repeatPresets.enumerated()), id: \.offset) { i, p in
+                let on = model.repeatChoice == i
+                Text(p.label).font(.system(size: 11.5, weight: on ? .semibold : .regular)).lineLimit(1).fixedSize()
+                    .foregroundColor(on ? .white : .primary)
+                    .padding(.horizontal, 7).frame(height: 22)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(on ? Look.accent : Color.primary.opacity(0.05)))
+                    .fixedSize()
+                    .animation(.easeOut(duration: 0.12), value: on)
+                    .onTapGesture {
+                        if case .editRepeat(let id) = model.focus { model.setRepeat(id, p.value) }
+                    }
+            }
+        }
     }
 }
 
@@ -1659,6 +1712,18 @@ struct DetailView: View {
                         Text(priorityName(todo.priority)).font(.system(size: 13))
                             .foregroundColor(todo.priority == 0 ? Look.faint : todo.priority == 1 ? Look.accent : .primary)
                     }
+                }
+            }
+            row(tr("Repeat", "繰り返し"), keyHint: "r") {
+                if model.focus == .editRepeat(todo.id) {
+                    RepeatPicker(model: model)
+                } else if let r = repeatTitle(todo.repeatRule) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "repeat").font(.system(size: 11)).foregroundColor(Look.faint)
+                        Text(r).font(.system(size: 13))
+                    }
+                } else {
+                    Text(tr("None", "なし")).font(.system(size: 13)).foregroundColor(Look.faint)
                 }
             }
             if let src = todo.source {

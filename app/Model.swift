@@ -87,11 +87,14 @@ struct Todo: Equatable, Identifiable {
     let created: Int?
     /// 1 urgent, 2 high, 3 medium, 4 low, 0 none (as in Linear).
     let priority: Int
+    /// daily, weekdays, weekly, monthly, every:N — finishing it makes the next one.
+    let repeatRule: String?
 
     init(id: Int, text: String, done: Bool = false, doing: Bool = false, doneAt: Int? = nil, source: String? = nil,
          dueKey: String? = nil, dueState: DueState? = nil, status: String? = nil, note: String? = nil,
-         created: Int? = nil, priority: Int = 0) {
+         created: Int? = nil, priority: Int = 0, repeatRule: String? = nil) {
         self.priority = priority
+        self.repeatRule = repeatRule
         self.id = id
         self.text = text
         self.done = done
@@ -112,7 +115,7 @@ struct Todo: Equatable, Identifiable {
                   source: obj["source"] as? String, dueKey: obj["due"] as? String,
                   dueState: (obj["due_state"] as? String).flatMap(DueState.init(rawValue:)),
                   status: obj["status"] as? String, note: obj["note"] as? String, created: obj["created"] as? Int,
-                  priority: (obj["priority"] as? Int) ?? 0)
+                  priority: (obj["priority"] as? Int) ?? 0, repeatRule: obj["repeat"] as? String)
     }
 
     /// The kind of column it belongs in when it has no (known) status.
@@ -448,7 +451,7 @@ struct Grab: Equatable {
 /// What a key does on the board (when no text field is being typed in).
 enum ListKey: Equatable {
     case down, up, left, right, first, last, moveLeft, moveRight, moveUp, moveDown
-    case activate, finish, dueDate, priority, sort, spaces, edit, top, delete, new, find, palette, refresh
+    case activate, finish, dueDate, priority, repeats, sort, spaces, edit, top, delete, new, find, palette, refresh
 }
 
 /// Key codes that do not come as characters.
@@ -488,7 +491,7 @@ func listKey(chars: String, keyCode: UInt16) -> ListKey? {
     case "n", "a": return .new
     case "f", "/": return .find
     case ":": return .palette
-    case "r": return .refresh
+    case "r": return .repeats
     default: return nil
     }
 }
@@ -499,6 +502,7 @@ enum Focus: Hashable {
     /// `.add` is the input at the top (find); `.newCard(column)` is a new card being written in a column;
     /// `.editNote(id)` the details of a to-do; `.statusName` a column's name in the column settings.
     case list, add, editText(Int), editDue(Int), newCard(Int), editNote(Int), statusName, editPriority(Int), spaceName
+    case editRepeat(Int)
 
     func tabbed(back: Bool) -> Focus {
         self == .add ? .list : .add
@@ -522,6 +526,26 @@ func spaceArgs(_ space: String) -> [String] {
 
 func spaceTitle(_ space: String) -> String {
     space.isEmpty || space == mainSpace ? tr("Main", "メイン") : space
+}
+
+/// The choices of the repeat picker (r) and the value the CLI takes.
+let repeatPresets: [(label: String, value: String)] = [
+    (tr("None", "なし"), "none"), (tr("Daily", "毎日"), "daily"), (tr("Weekdays", "平日"), "weekdays"),
+    (tr("Weekly", "毎週"), "weekly"), (tr("Monthly", "毎月"), "monthly"),
+]
+
+/// "毎週", "3 日ごと"; nil when it does not repeat.
+func repeatTitle(_ rule: String?) -> String? {
+    guard let rule, rule != "none" else { return nil }
+    if let n = rule.split(separator: ":").last.flatMap({ Int($0) }), rule.hasPrefix("every:") {
+        return tr("Every \(n) days", "\(n) 日ごと")
+    }
+    return repeatPresets.first { $0.value == rule }?.label ?? rule
+}
+
+/// Where the repeat picker starts.
+func repeatChoiceIndex(_ rule: String?) -> Int {
+    repeatPresets.firstIndex { $0.value == rule } ?? 0
 }
 
 /// The choices of the priority picker (p), in order, and the value the CLI takes.
@@ -622,7 +646,7 @@ enum Command: CaseIterable, Equatable {
         case .new: return "n"
         case .spaces: return "w"
         case .columns: return "⌘,"
-        case .refresh: return "r"
+        case .refresh: return "⌘R"
         default: return nil
         }
     }

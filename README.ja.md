@@ -66,7 +66,8 @@ Command と Shift だけを押して離すか、**⌃⇧T** で開きます。�
 | `⌫` を 2 回 | 消す |
 | `n` | 今の列に新しく作る（Enter で作る、Esc でやめる） |
 | `⌘,` | ステータス（列）の設定。上の段の「ステータス」からも開ける。マウスでも、キー（`n` 足す・Enter 名前・`t` 種類・`J` `K` 並べ替え・`⌫⌫` 消す）でも |
-| `r` | 更新 |
+| `r` | 繰り返し（`h` / `l` で なし・毎日・平日・毎週・毎月 を選んで Enter）。終えると次の回が次の期限で出てくる |
+| `⌘R` | 更新 |
 | Tab | 上の欄 ↔ 一覧 |
 | Esc | 欄から抜ける・開いたカードから戻る。ボードにいるときは閉じる |
 
@@ -86,6 +87,7 @@ Command と Shift だけを押して離すか、**⌃⇧T** で開きます。�
 | `todobar priority 番号 urgent\|high\|medium\|low\|none` | 緊急度 |
 | `todobar note 番号 文...` | 説明（文が無ければ消す） |
 | `todobar move 番号 列` | 列を移す（列の id か名前） |
+| `todobar repeat 番号 毎日\|平日\|毎週\|毎月\|every:3\|none` | 繰り返し（`add --repeat` でも）。終えると次の回を足す |
 | `todobar space` | ワークスペースの一覧。`add 名前`・`rename 名前 新しい名前`・`rm 名前 [--force]`。ほかのコマンドの前に `--space 名前` を付けると、そのワークスペースで動く |
 | `todobar status` | 列の一覧。`add 名前 [--kind todo\|started\|done]`・`rename`・`rm`・`left`・`right`・`kind` |
 | `todobar list [--all] [--json]` | 残りを出す（`--all` で終えたものも） |

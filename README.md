@@ -66,7 +66,8 @@ Tap Command+Shift or press **⌃⇧T** anywhere to open the window. It starts in
 | `⌫` twice | Delete |
 | `n` | New card in this column (Enter adds, Esc cancels) |
 | `⌘,` | Statuses (the columns), also from "Statuses" in the top bar; by mouse or keys (`n` add, Enter rename, `t` kind, `J` `K` reorder, `⌫⌫` remove) |
-| `r` | Refresh |
+| `r` | Repeat: `h` / `l` pick None · Daily · Weekdays · Weekly · Monthly, Enter. Finishing it adds the next one, due at the next time |
+| `⌘R` | Refresh |
 | Tab | Input ↔ list |
 | Esc | Leave a field; in the list, close the panel |
 
@@ -83,6 +84,7 @@ The key is kept in your login keychain and sent only to `api.linear.app`. TodoBa
 | `todobar priority ID urgent\|high\|medium\|low\|none` | Set the priority |
 | `todobar note ID TEXT...` | Set the details (no TEXT removes them) |
 | `todobar move ID STATUS` | Put it in a column (id or name) |
+| `todobar repeat ID daily\|weekdays\|weekly\|monthly\|every:3\|none` | Repeat (also `add --repeat`); finishing it adds the next one |
 | `todobar space` | The workspaces; `add NAME`, `rename NAME NEW`, `rm NAME [--force]`. Put `--space NAME` before any command to use that workspace |
 | `todobar status` | The columns; `add NAME [--kind todo\|started\|done]`, `rename`, `rm`, `left`, `right`, `kind` |
 | `todobar due ID WHEN` | Set the deadline (`none` removes it) |

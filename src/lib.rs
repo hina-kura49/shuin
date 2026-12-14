@@ -6,7 +6,7 @@
 
 pub mod due;
 
-use due::{Due, Now};
+use due::{Due, Now, Repeat};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -48,6 +48,9 @@ pub struct Todo {
     /// How urgent, as in Linear: 1 urgent, 2 high, 3 medium, 4 low. 0 (left out): none.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub priority: u8,
+    /// How it repeats (daily, weekdays, weekly, monthly, every:N). Finishing it makes the next one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<String>,
 }
 
 fn is_zero(n: &u8) -> bool {
@@ -205,6 +208,7 @@ impl List {
             status: None,
             note: None,
             priority: 0,
+            repeat: None,
         };
         if top {
             self.todos.insert(0, todo);
@@ -221,7 +225,9 @@ impl List {
             .ok_or(Error::NotFound(id))
     }
 
-    pub fn set_done(&mut self, id: u64, done: bool, at: u64) -> Result<(), Error> {
+    /// Mark done (or not). Finishing a repeating to-do adds the next one; its id is returned.
+    pub fn set_done(&mut self, id: u64, done: bool, at: u64) -> Result<Option<u64>, Error> {
+        let was = self.find(id)?.done;
         let t = self.find(id)?;
         t.done = done;
         t.done_at = done.then_some(at);
@@ -229,7 +235,44 @@ impl List {
         if done {
             t.doing = false;
         }
+        Ok(if done && !was {
+            self.spawn_next(id, Now::local())?
+        } else {
+            None
+        })
+    }
+
+    /// Set how a to-do repeats (None stops it).
+    pub fn set_repeat(&mut self, id: u64, repeat: Option<Repeat>) -> Result<(), Error> {
+        self.find(id)?.repeat = repeat.map(|r| r.key());
         Ok(())
+    }
+
+    /// After a repeating to-do is finished: add the next one (same text, details, priority, who
+    /// added it, column of the first To do), due at the next time. The finished one stops repeating,
+    /// so undoing and finishing it again does not make two.
+    pub fn spawn_next(&mut self, id: u64, now: Now) -> Result<Option<u64>, Error> {
+        let t = self.find(id)?.clone();
+        let Some(rule) = t
+            .repeat
+            .as_deref()
+            .map(Repeat::parse)
+            .transpose()
+            .ok()
+            .flatten()
+            .flatten()
+        else {
+            return Ok(None);
+        };
+        self.find(id)?.repeat = None;
+        let next = rule.next(t.due, now.date);
+        let new = self.add(&t.text, false, t.source.clone(), crate::now())?;
+        let n = self.find(new)?;
+        n.due = Some(next);
+        n.note = t.note.clone();
+        n.priority = t.priority;
+        n.repeat = Some(rule.key());
+        Ok(Some(new))
     }
 
     /// Move to "In progress" (`true`) or back to "To do" (`false`). Either way it is no longer done.
@@ -319,9 +362,13 @@ impl List {
         if done != t.done {
             t.done_at = done.then_some(at);
         }
+        let was = t.done;
         t.done = done;
         t.doing = st.kind == Kind::Started;
         t.status = Some(st.id.clone());
+        if done && !was {
+            self.spawn_next(id, Now::local())?;
+        }
         Ok(st)
     }
 
@@ -777,6 +824,28 @@ mod tests {
         l.set_status_kind(&later.id, Kind::Done, 3).unwrap();
         assert!(l.todos[0].done && l.status_of(&l.todos[0]).id == later.id);
         assert!(l.set_status_kind("todo", Kind::Done, 0).is_err());
+    }
+
+    #[test]
+    fn repeating_makes_the_next_one() {
+        let mut l = list();
+        l.add("water plants", false, Some("me".into()), 0).unwrap();
+        l.set_repeat(1, Repeat::parse("weekly").unwrap()).unwrap();
+        l.set_priority(1, 2).unwrap();
+        let next = l.set_done(1, true, 5).unwrap().expect("a next one");
+        let n = l.todos.iter().find(|t| t.id == next).unwrap();
+        assert_eq!(
+            (n.text.as_str(), n.priority, n.repeat.as_deref(), n.done),
+            ("water plants", 2, Some("weekly"), false)
+        );
+        assert!(n.due.is_some());
+        assert_eq!(l.todos[0].repeat, None, "the finished one stops repeating");
+        l.set_done(1, false, 6).unwrap();
+        assert_eq!(l.set_done(1, true, 7).unwrap(), None, "no second copy");
+        // moving into a Done column also makes the next one
+        l.set_repeat(next, Repeat::parse("daily").unwrap()).unwrap();
+        l.set_status(next, "done", 8).unwrap();
+        assert_eq!(l.todos.len(), 3);
     }
 
     #[test]
