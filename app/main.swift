@@ -114,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     private var hotKey: EventHotKeyRef?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        installEditMenu()
         let cliPath = Bundle.main.url(forAuxiliaryExecutable: "todobar-cli")?.path
             ?? (NSHomeDirectory() + "/.cargo/bin/todobar")
         model = AppModel(cliPath: cliPath)
@@ -152,6 +153,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             guard e.type == .keyDown, self.panel.isVisible else { return e }
             // a text field the model does not know about (clicked into) gets its keys
             let typing = self.panel.firstResponder is NSText
+            // ⌃V pastes too (⌘V goes through the Edit menu)
+            if typing, e.modifierFlags.intersection([.command, .control, .option]) == [.control],
+               e.charactersIgnoringModifiers == "v" {
+                NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
+                return nil
+            }
             let handled = self.model.handleKey(e, typing: typing)
             logger.debug("key \(e.keyCode) handled=\(handled) focus=\(String(describing: self.model.focus)) typing=\(typing)")
             return handled ? nil : e
@@ -312,6 +319,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         case .quit: NSApp.terminate(nil)
         case .new, .columns, .refresh: break  // handled by the model
         }
+    }
+
+    /// The app has no menu bar of its own (LSUIElement), but ⌘X ⌘C ⌘V ⌘A ⌘Z in text fields work
+    /// through the Edit menu's key equivalents, so give it one (never shown).
+    private func installEditMenu() {
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        main.addItem(appItem)
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: tr("Quit TodoBar", "TodoBar を終了"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        let editItem = NSMenuItem()
+        main.addItem(editItem)
+        let edit = NSMenu(title: tr("Edit", "編集"))
+        edit.addItem(withTitle: tr("Undo", "取り消す"), action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: tr("Redo", "やり直す"), action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: tr("Cut", "切り取り"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: tr("Copy", "コピー"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: tr("Paste", "貼り付け"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: tr("Select All", "すべてを選択"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = edit
+        NSApp.mainMenu = main
     }
 
     /// ⌃⇧T, from any app. A Carbon hot key needs no Accessibility permission.
