@@ -6,6 +6,7 @@
 // shows a notification for each.
 import AppKit
 import ApplicationServices
+import os
 import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
@@ -18,6 +19,8 @@ let loginAskedKey = "loginItemRegistered"
 let menuBarKey = "showMenuBarItem"
 let welcomedKey = "launcherWelcomed"
 let accessibilityAskedKey = "accessibilityAsked"
+/// Read with: log show --last 10m --predicate 'subsystem == "com.github.hina-kura49.todobar"'
+let logger = Logger(subsystem: "com.github.hina-kura49.todobar", category: "app")
 
 /// A borderless floating window that can take keys without making TodoBar the active app,
 /// so the app you were in stays in front behind it (as Raycast does).
@@ -137,10 +140,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] e in
             guard let self else { return e }
             if self.feedTap(e) { return e }
-            guard e.type == .keyDown, self.panel.isVisible, e.window === self.panel else { return e }
+            guard e.type == .keyDown, self.panel.isVisible else { return e }
             // a text field the model does not know about (clicked into) gets its keys
-            let typing = e.window?.firstResponder is NSText
-            return self.model.handleKey(e, typing: typing) ? nil : e
+            let typing = self.panel.firstResponder is NSText
+            let handled = self.model.handleKey(e, typing: typing)
+            logger.debug("key \(e.keyCode) handled=\(handled) focus=\(String(describing: self.model.focus)) typing=\(typing)")
+            return handled ? nil : e
         }
         registerLoginItemOnce()
         startModifierTap(prompt: !UserDefaults.standard.bool(forKey: accessibilityAskedKey))
@@ -216,7 +221,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         model.refreshLinear()
         model.opened()
         panel.placeOnActiveScreen()
+        // Bring TodoBar forward so the window surely gets the keys (h/j/k/l); hiding gives the
+        // previous app its place back.
+        NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        logger.info("show: key=\(self.panel.isKeyWindow) trusted=\(AXIsProcessTrusted())")
         // start in the list, not in the input AppKit picks by itself
         DispatchQueue.main.async { self.panel.makeFirstResponder(nil) }
     }
@@ -224,6 +233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     func hidePanel() {
         model.focus = .list
         panel.orderOut(nil)
+        NSApp.hide(nil)  // give the previous app its place back
     }
 
     /// Clicking anywhere else hides it, as Raycast does.
@@ -241,7 +251,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         let fire = tap.flagsChanged(command: f.contains(.command), shift: f.contains(.shift),
                                     other: !f.intersection([.control, .option, .capsLock, .function]).isEmpty,
                                     at: e.timestamp)
-        if fire { DispatchQueue.main.async { self.togglePanel() } }
+        if fire {
+            logger.info("⌘⇧ tap")
+            DispatchQueue.main.async { self.togglePanel() }
+        }
         return true
     }
 
@@ -263,6 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
 
     private func installGlobalMonitor() {
         guard globalMonitor == nil else { return }
+        logger.info("accessibility granted: watching ⌘⇧")
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] e in
             _ = self?.feedTap(e)
         }
