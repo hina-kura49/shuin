@@ -5,7 +5,13 @@
 Mac のメニューバーに出る ToDo です。自分でも、Claude Code からも足せます。
 
 メニューバーには、残りの件数が出ます（例: `☐ 3`）。メニューの **メニューバーに次の 1 件も出す** をオンにすると `☐ 3 · PR を見る` のように出ます。
-押すと一覧が出ます。項目を押すと完了、⌥ を押しながらだと一番上へ。終えたものを押すと戻せます。
+押すと一覧の窓が開きます。
+
+- ToDo を足せます。期限も付けられます（`12/20 15:00`、`明日 15時`、`金曜`、`+3d` など）。
+- ○ を押すと完了。行に重ねると、一番上へ・期限を決める・消すのボタンが出ます。
+- 期限切れは赤、今日が期限のものはオレンジ。期限が来ると通知します（時刻のない期限は当日 9:00）。
+- 自分の担当の Linear の課題も見られます（任意・読むだけ）。
+- メニューバーに出すものは ⚙ で選べます: 期限切れの数（`!1`、既定でオン）、今日が期限の数（`⏰2`）、次の 1 件、Linear の課題の数（`L 4`）。
 
 ## なぜ
 
@@ -34,11 +40,17 @@ cargo install --path .       # 任意: ~/.cargo/bin に todobar コマンドを�
 todobar add --from claude "昼のあとで staging の反映を確かめる"
 ```
 
+## Linear
+
+⚙ の **Linear をつなぐ…** を押して、個人の API キー（Linear → Settings → Security & access → Personal API keys）を貼ります。
+キーは Mac のキーチェーンに保管し、`api.linear.app` にだけ送ります。自分の担当の開いた課題（進行中が先、そのあと優先度の順）を出し、押すと Linear で開きます。Linear を書き換えることはありません。**今のサイクルだけ** をオンにすると絞れます。
+
 ## コマンド
 
 | コマンド | すること |
 | --- | --- |
-| `todobar add [--top] [--from 名前] 文...` | 足す（`--top` で次にやるものに） |
+| `todobar add [--top] [--due 期限] [--from 名前] 文...` | 足す（`--top` で次にやるものに） |
+| `todobar due 番号 期限` | 期限を決める（`none` で外す） |
 | `todobar list [--all] [--json]` | 残りを出す（`--all` で終えたものも） |
 | `todobar done 番号...` / `undo 番号...` | 完了 / 戻す |
 | `todobar edit 番号 文...` | 書き直す |
@@ -46,6 +58,8 @@ todobar add --from claude "昼のあとで staging の反映を確かめる"
 | `todobar rm 番号...` | 消す |
 | `todobar clear` | 終えたものをまとめて消す |
 | `todobar show` | メニューバーの文を出す |
+| `todobar json` | すべてを JSON で出す（期限の状態 `overdue`・`today`・`soon`・`later` つき） |
+| `todobar remind` | 知らせる時刻が来たものを出し、知らせ済みにする |
 | `todobar path` | 保存先を出す |
 
 一覧は JSON のファイル 1 つ（`~/Library/Application Support/todobar/todos.json`、`TODOBAR_DIR` で変えられます）です。

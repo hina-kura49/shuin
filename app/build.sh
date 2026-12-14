@@ -11,7 +11,7 @@ mode="${1:-}"
 identity="${SIGN_IDENTITY:--}"
 if [[ "$identity" == "-" ]]; then timestamp=--timestamp=none; else timestamp=--timestamp; fi
 sign() { codesign --force --options runtime "$timestamp" --sign "$identity" "$@"; }
-swift_sources=("$root/app/main.swift" "$root/app/Localization.swift")
+swift_sources=("$root/app/main.swift" "$root/app/Model.swift" "$root/app/Linear.swift" "$root/app/Panel.swift")
 
 rm -rf "$out"
 mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"

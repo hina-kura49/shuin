@@ -11,20 +11,63 @@ check(Lang.from(preferredLanguages: ["en-US", "ja"]) == .en, "English first")
 check(Lang.from(preferredLanguages: []) == .en, "no languages")
 
 let json = """
-{"bar":"☐ 2 · b","open":2,"todos":[
- {"id":2,"text":"b","done":false,"created":1},
+{"bar":"☐ 2 · b","open":2,"overdue":1,"today":0,"todos":[
+ {"id":2,"text":"b","done":false,"created":1,"due":"2026-12-13T10:00","due_state":"overdue","source":"claude"},
  {"id":1,"text":"a","done":true,"created":1,"done_at":10},
- {"id":3,"text":"c","done":false,"created":1},
+ {"id":3,"text":"a long to-do that does not fit","done":false,"created":1},
  {"id":4,"text":"d","done":true,"created":1,"done_at":20}]}
 """
-let snap = Snapshot.parse(json)
-check(snap?.bar == "☐ 2 · b", "bar text")
-check(snap?.open.map(\.id) == [2, 3], "open items keep their order")
-check(snap?.recentlyDone(limit: 1).map(\.id) == [4], "newest finished first")
-check(snap?.compactBar == "☐ 2", "short bar text")
-check(Snapshot(bar: "☑", todos: []).compactBar == "☑", "short bar text when empty")
+let snap = Snapshot.parse(json)!
+check(snap.open.map(\.id) == [2, 3], "open items keep their order")
+check(snap.recentlyDone(limit: 1).map(\.id) == [4], "newest finished first")
+check(snap.overdue == 1, "overdue count")
+check(snap.todos[0].dueState == .overdue && snap.todos[0].source == "claude", "due state and source")
 check(Snapshot.parse("not json") == nil, "bad JSON")
 check(Snapshot.parse("{\"todos\":[]}") == nil, "no bar text")
+
+// menu bar text
+var o = BarOptions()
+check(barTitle(snap, o, linearCount: nil) == "☐ 2 !1", "count and overdue by default")
+o.showOverdue = false
+check(barTitle(snap, o, linearCount: 4) == "☐ 2", "Linear hidden unless turned on")
+o.showNext = true
+o.showLinear = true
+check(barTitle(Snapshot(bar: "", todos: [snap.todos[2]]), o, linearCount: 4) == "☐ 1 · a long to-do that d… · L 4",
+      "next is cut, Linear count")
+check(barTitle(Snapshot(bar: "", todos: []), BarOptions(), linearCount: nil) == "☑", "nothing left")
+
+// deadline labels
+let today = DateComponents(year: 2026, month: 12, day: 14) // a Monday
+var cal = Calendar(identifier: .gregorian)
+cal.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+func label(_ k: String) -> String { Due(k)!.label(today: today, calendar: cal) }
+check(label("2026-12-14T15:00") == tr("Today", "今日") + " 15:00", "today with time")
+check(label("2026-12-15") == tr("Tomorrow", "明日"), "tomorrow")
+check(label("2026-12-13T09:05") == tr("Yesterday", "昨日") + " 9:05", "yesterday")
+check(label("2026-12-18") == tr("Fri", "金曜"), "weekday this week")
+check(label("2026-12-24T09:00") == "12/24 9:00", "later this year")
+check(label("2027-01-05") == "2027/1/5", "next year")
+check(Due("2026-12-xx") == nil && Due("2026-12-14T9") == nil, "bad keys")
+
+// Linear
+let linearJSON = """
+{"data":{"viewer":{"assignedIssues":{"nodes":[
+ {"identifier":"DEV-2","title":"low","url":"https://linear.app/x/DEV-2","priority":4,"dueDate":null,"state":{"name":"Todo","type":"unstarted"}},
+ {"identifier":"DEV-3","title":"none","url":"u","priority":0,"state":{"name":"Todo","type":"unstarted"}},
+ {"identifier":"DEV-1","title":"doing","url":"u","priority":3,"dueDate":"2026-12-20","state":{"name":"In Progress","type":"started"}},
+ {"identifier":"DEV-4","title":"urgent","url":"u","priority":1,"state":{"name":"Todo","type":"unstarted"}}]}}}}
+"""
+if case .success(let issues) = Linear.parse(Data(linearJSON.utf8)) {
+    check(issues.map(\.identifier) == ["DEV-1", "DEV-4", "DEV-2", "DEV-3"], "started first, then priority, none last")
+    check(issues[0].dueDate == "2026-12-20", "due date")
+} else {
+    check(false, "Linear answer parses")
+}
+let authErr = #"{"errors":[{"message":"Authentication required","extensions":{"code":"AUTHENTICATION_ERROR"}}]}"#
+check(Linear.parse(Data(authErr.utf8)) == .failure(.badKey), "bad key")
+check(Linear.query(activeCycleOnly: true).contains("isActive"), "cycle filter")
+check(!Linear.query(activeCycleOnly: false).contains("cycle"), "no cycle filter")
+
 check(claudeInstructions(cliPath: "/x/todobar").contains("/x/todobar add --from claude"), "instructions use the path")
 
 if failures > 0 { print("\(failures) failed"); exit(1) }

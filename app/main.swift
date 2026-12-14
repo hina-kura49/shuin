@@ -1,54 +1,87 @@
-// TodoBar.app: shows the to-do list in the menu bar.
-// It runs the bundled `todobar json` every few seconds, so items that Claude Code (or you, in a
-// terminal) add with `todobar add` show up right away. The bar shows how many are left (and,
-// if turned on, the next one); the menu lists them, and clicking one marks it done.
+// TodoBar.app: the to-do list in the menu bar.
+// It runs the bundled `todobar json` every few seconds, so to-dos that Claude Code (or you, in a
+// terminal) add with `todobar add` show up right away. Clicking the menu bar opens a panel
+// (app/Panel.swift). Every 30 seconds it asks `todobar remind` for deadlines that have come and
+// shows a notification for each.
 import AppKit
 import ServiceManagement
+import SwiftUI
+import UserNotifications
 
 let refreshSeconds: TimeInterval = 3
+let remindSeconds: TimeInterval = 30
+let linearSeconds: TimeInterval = 300
 let loginAskedKey = "loginItemRegistered"
-let recentDoneLimit = 5
-let showNextKey = "showNextInBar"
 
-/// Run the CLI and return its stdout, or nil when it fails.
-@discardableResult
-func runCLI(_ path: String, _ args: [String]) -> String? {
+struct CLIResult {
+    let ok: Bool
+    let out: String
+    let err: String
+}
+
+/// Run the CLI and return what it printed.
+func runCLI(_ path: String, _ args: [String]) -> CLIResult {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: path)
     p.arguments = args
-    let pipe = Pipe()
-    p.standardOutput = pipe
-    p.standardError = FileHandle.nullDevice
-    do { try p.run() } catch { return nil }
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    let out = Pipe(), err = Pipe()
+    p.standardOutput = out
+    p.standardError = err
+    do { try p.run() } catch { return CLIResult(ok: false, out: "", err: error.localizedDescription) }
+    let o = out.fileHandleForReading.readDataToEndOfFile()
+    let e = err.fileHandleForReading.readDataToEndOfFile()
     p.waitUntilExit()
-    guard p.terminationStatus == 0 else { return nil }
-    return String(data: data, encoding: .utf8)
+    return CLIResult(ok: p.terminationStatus == 0, out: String(decoding: o, as: UTF8.self),
+                     err: String(decoding: e, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    private var timer: Timer?
-    private var snapshot = Snapshot(bar: "☐", todos: [])
-    private var failed = false
-    let cliPath: String = {
-        Bundle.main.url(forAuxiliaryExecutable: "todobar-cli")?.path
-            ?? (NSHomeDirectory() + "/.cargo/bin/todobar")
-    }()
+    private let popover = NSPopover()
+    private var timers: [Timer] = []
+    private var model: AppModel!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let cliPath = Bundle.main.url(forAuxiliaryExecutable: "todobar-cli")?.path
+            ?? (NSHomeDirectory() + "/.cargo/bin/todobar")
+        model = AppModel(cliPath: cliPath)
+        model.onChange = { [weak self] in self?.updateTitle() }
+
         item.button?.title = "☐"
-        let menu = NSMenu()
-        menu.delegate = self
-        item.menu = menu
+        item.button?.target = self
+        item.button?.action = #selector(togglePanel)
+
+        let actions = PanelActions(
+            linearSettings: { [weak self] in self?.linearSettings() },
+            copyInstructions: { [weak self] in self?.copyInstructions() },
+            revealFile: { [weak self] in self?.revealFile() },
+            loginEnabled: { SMAppService.mainApp.status == .enabled },
+            toggleLogin: {
+                let svc = SMAppService.mainApp
+                if svc.status == .enabled { try? svc.unregister() } else { try? svc.register() }
+            })
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: PanelView(model: model, actions: actions))
+
+        UNUserNotificationCenter.current().delegate = self
         registerLoginItemOnce()
-        refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: refreshSeconds, repeats: true) { [weak self] _ in
-            self?.refresh()
-        }
+        model.refresh()
+        model.refreshLinear()
+        remind()
+        timers = [
+            Timer.scheduledTimer(withTimeInterval: refreshSeconds, repeats: true) { [weak self] _ in self?.model.refresh() },
+            Timer.scheduledTimer(withTimeInterval: remindSeconds, repeats: true) { [weak self] _ in self?.remind() },
+            Timer.scheduledTimer(withTimeInterval: linearSeconds, repeats: true) { [weak self] _ in
+                self?.model.refreshLinear(force: true)
+            },
+        ]
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
-        ) { [weak self] _ in self?.refresh() }
+        ) { [weak self] _ in
+            self?.model.refresh()
+            self?.remind()
+            self?.model.refreshLinear(force: true)
+        }
     }
 
     private func registerLoginItemOnce() {
@@ -57,159 +90,124 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         UserDefaults.standard.set(true, forKey: loginAskedKey)
     }
 
-    func refresh() {
-        DispatchQueue.global(qos: .utility).async { [cliPath] in
-            let out = runCLI(cliPath, ["json"])
-            DispatchQueue.main.async { self.apply(out) }
+    private func updateTitle() {
+        let title = model.failed ? "☐ ?" :
+            barTitle(model.snapshot, model.options, linearCount: model.hasLinearKey ? model.linear.count : nil)
+        guard item.button?.title != title else { return }
+        let attr = NSMutableAttributedString(string: title, attributes: [.font: NSFont.menuBarFont(ofSize: 0)])
+        // the overdue mark in red
+        if let r = title.range(of: #"!\d+"#, options: .regularExpression) {
+            attr.addAttribute(.foregroundColor, value: NSColor.systemRed, range: NSRange(r, in: title))
         }
+        item.button?.attributedTitle = attr
     }
 
-    private func apply(_ out: String?) {
-        guard let out, let snap = Snapshot.parse(out) else {
-            failed = true
-            item.button?.title = "☐ ?"
+    @objc private func togglePanel() {
+        if popover.isShown {
+            popover.performClose(nil)
             return
         }
-        failed = false
-        snapshot = snap
-        updateTitle()
+        guard let button = item.button else { return }
+        model.refresh()
+        model.refreshLinear()
+        NSApp.activate(ignoringOtherApps: true)
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
     }
 
-    private var showNext: Bool { UserDefaults.standard.bool(forKey: showNextKey) }
+    // MARK: reminders
 
-    /// Short by default ("☐ 3"); with "Show Next To-Do in Menu Bar" on, the next one too.
-    private func updateTitle() {
-        let title = showNext ? snapshot.bar : snapshot.compactBar
-        if item.button?.title != title { item.button?.title = title }
-    }
-
-    /// Run a change in the background, then refresh.
-    private func change(_ args: [String]) {
-        DispatchQueue.global(qos: .userInitiated).async { [cliPath] in
-            runCLI(cliPath, args)
-            DispatchQueue.main.async { self.refresh() }
+    private func remind() {
+        DispatchQueue.global(qos: .utility).async { [model] in
+            guard let model else { return }
+            let r = runCLI(model.cliPath, ["remind"])
+            guard r.ok, let data = r.out.data(using: .utf8),
+                  let list = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]], !list.isEmpty
+            else { return }
+            let todos = list.compactMap(Todo.init)
+            DispatchQueue.main.async { todos.forEach(self.notify) }
         }
     }
 
-    // Rebuild the menu each time it opens
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
-        if failed {
-            menu.addItem(disabled(tr("Could not read the list: ", "一覧を読めませんでした: ") + cliPath))
-            menu.addItem(.separator())
-        }
-        let open = snapshot.open
-        if open.isEmpty {
-            menu.addItem(disabled(tr("Nothing to do", "やることはありません")))
-        } else {
-            menu.addItem(disabled(tr("To do (\(open.count)) — click to finish, ⌥ to move to top",
-                                     "やること \(open.count) 件 — 押すと完了・⌥ で一番上へ")))
-            for t in open {
-                let mi = NSMenuItem(title: t.text, action: #selector(finish(_:)), keyEquivalent: "")
-                mi.target = self
-                mi.tag = t.id
-                mi.toolTip = "#\(t.id) \(t.text)"
-                menu.addItem(mi)
-                let alt = NSMenuItem(title: "↑ " + t.text, action: #selector(moveToTop(_:)), keyEquivalent: "")
-                alt.target = self
-                alt.tag = t.id
-                alt.keyEquivalentModifierMask = .option
-                alt.isAlternate = true
-                menu.addItem(alt)
+    private func notify(_ t: Todo) {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return Self.notifyWithScript(t) }
+            let c = UNMutableNotificationContent()
+            c.title = t.dueState == .overdue ? tr("Due now", "期限です") : tr("Due today", "今日が期限です")
+            c.body = t.text
+            c.sound = .default
+            center.add(UNNotificationRequest(identifier: "todo-\(t.id)-\(t.dueKey ?? "")", content: c, trigger: nil)) { err in
+                if err != nil { Self.notifyWithScript(t) }
             }
         }
-        let done = snapshot.recentlyDone(limit: recentDoneLimit)
-        if !done.isEmpty {
-            menu.addItem(.separator())
-            menu.addItem(disabled(tr("Done — click to undo", "終えたもの — 押すと戻す")))
-            for t in done {
-                let mi = NSMenuItem(title: "✓ " + t.text, action: #selector(reopen(_:)), keyEquivalent: "")
-                mi.target = self
-                mi.tag = t.id
-                menu.addItem(mi)
-            }
-        }
-        menu.addItem(.separator())
-        menu.addItem(action(tr("Add To-Do…", "ToDo を足す…"), #selector(addTodo), "n"))
-        if snapshot.todos.contains(where: \.done) {
-            menu.addItem(action(tr("Clear Finished", "終えたものを片付ける"), #selector(clearDone), ""))
-        }
-        menu.addItem(action(tr("Copy Instructions for Claude Code", "Claude Code 向けの指示をコピー"),
-                            #selector(copyInstructions), ""))
-        menu.addItem(action(tr("Show List File in Finder", "一覧のファイルを Finder で見る"), #selector(revealFile), ""))
-        let next = action(tr("Show Next To-Do in Menu Bar", "メニューバーに次の 1 件も出す"), #selector(toggleShowNext), "")
-        next.state = showNext ? .on : .off
-        menu.addItem(next)
-        let login = action(tr("Launch at Login", "ログイン時に起動"), #selector(toggleLogin), "")
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menu.addItem(login)
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: tr("Quit TodoBar", "TodoBar を終了"),
-                                action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
-    private func disabled(_ title: String) -> NSMenuItem {
-        let mi = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        mi.isEnabled = false
-        return mi
+    /// Fallback when the app may not post notifications itself (for example an unsigned build).
+    private static func notifyWithScript(_ t: Todo) {
+        let esc = { (s: String) in s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", "display notification \"\(esc(t.text))\" with title \"TodoBar\" subtitle \"\(esc(tr("Deadline", "期限")))\""]
+        try? p.run()
     }
 
-    private func action(_ title: String, _ sel: Selector, _ key: String) -> NSMenuItem {
-        let mi = NSMenuItem(title: title, action: sel, keyEquivalent: key)
-        mi.target = self
-        return mi
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done([.banner, .sound])
     }
 
-    @objc private func finish(_ sender: NSMenuItem) { change(["done", String(sender.tag)]) }
-    @objc private func reopen(_ sender: NSMenuItem) { change(["undo", String(sender.tag)]) }
-    @objc private func moveToTop(_ sender: NSMenuItem) { change(["top", String(sender.tag)]) }
-    @objc private func clearDone() { change(["clear"]) }
+    // MARK: menu actions
 
-    @objc private func addTodo() {
+    private func linearSettings() {
+        popover.performClose(nil)
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = tr("Add a To-Do", "ToDo を足す")
-        let field = NSTextField(frame: NSRect(x: 0, y: 24, width: 320, height: 24))
-        field.placeholderString = tr("What to do", "やること")
-        let topBox = NSButton(checkboxWithTitle: tr("Make it the next one", "次にやるものにする"), target: nil, action: nil)
-        topBox.frame = NSRect(x: 0, y: 0, width: 320, height: 20)
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 48))
+        alert.messageText = tr("Connect Linear", "Linear をつなぐ")
+        alert.informativeText = tr(
+            "Paste a personal API key (Linear → Settings → Security & access → Personal API keys). It is kept in your keychain and sent only to api.linear.app. TodoBar only reads your assigned issues.",
+            "個人の API キーを貼ってください（Linear → Settings → Security & access → Personal API keys）。キーはキーチェーンに保管し、api.linear.app にだけ送ります。TodoBar はあなたの担当の課題を読むだけで、Linear を書き換えません。")
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 28, width: 320, height: 24))
+        field.placeholderString = Linear.loadKey() == nil ? "lin_api_…" : tr("(saved — paste to replace)", "（保存済み・貼ると入れ替え）")
+        let cycle = NSButton(checkboxWithTitle: tr("Only the current cycle", "今のサイクルだけ"), target: nil, action: nil)
+        cycle.state = UserDefaults.standard.bool(forKey: Linear.activeCycleOnlyKey) ? .on : .off
+        cycle.frame = NSRect(x: 0, y: 0, width: 320, height: 20)
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 52))
         box.addSubview(field)
-        box.addSubview(topBox)
+        box.addSubview(cycle)
         alert.accessoryView = box
-        alert.addButton(withTitle: tr("Add", "足す"))
+        alert.addButton(withTitle: tr("Save", "保存"))
         alert.addButton(withTitle: tr("Cancel", "やめる"))
+        if Linear.loadKey() != nil { alert.addButton(withTitle: tr("Disconnect", "つなぐのをやめる")) }
         alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        change(["add"] + (topBox.state == .on ? ["--top"] : []) + ["--", text])
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            let key = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !key.isEmpty { Linear.saveKey(key) }
+            UserDefaults.standard.set(cycle.state == .on, forKey: Linear.activeCycleOnlyKey)
+        case .alertThirdButtonReturn:
+            Linear.saveKey(nil)
+        default:
+            return
+        }
+        model.refreshLinear(force: true)
     }
 
-    @objc private func copyInstructions() {
+    private func copyInstructions() {
         let pb = NSPasteboard.general
         pb.clearContents()
-        pb.setString(claudeInstructions(cliPath: cliPath), forType: .string)
+        pb.setString(claudeInstructions(cliPath: model.cliPath), forType: .string)
     }
 
-    @objc private func revealFile() {
-        guard let path = runCLI(cliPath, ["path"])?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+    private func revealFile() {
+        let path = runCLI(model.cliPath, ["path"]).out.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !path.isEmpty else { return }
         let url = URL(fileURLWithPath: path)
         if FileManager.default.fileExists(atPath: path) {
             NSWorkspace.shared.activateFileViewerSelecting([url])
         } else {
             NSWorkspace.shared.open(url.deletingLastPathComponent())
         }
-    }
-
-    @objc private func toggleShowNext() {
-        UserDefaults.standard.set(!showNext, forKey: showNextKey)
-        updateTitle()
-    }
-
-    @objc private func toggleLogin() {
-        let svc = SMAppService.mainApp
-        if svc.status == .enabled { try? svc.unregister() } else { try? svc.register() }
     }
 }
 
