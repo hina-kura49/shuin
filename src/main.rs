@@ -1,11 +1,14 @@
 use std::process::ExitCode;
 use todobar::due::{self, Now};
-use todobar::{Error, Kind, List, Store, Todo, data_dir, now, parse_priority, priority_name};
+use todobar::{
+    Error, Kind, List, MAIN_SPACE, Store, Todo, data_dir, now, parse_priority, priority_name,
+    space_dir, space_name, spaces,
+};
 
 const HELP: &str = "\
 todobar - a to-do list in the macOS menu bar
 
-Usage:
+Usage (add --space NAME before the command to use another workspace; main by default):
   todobar add [--top] [--due WHEN] [--priority P] [--from NAME] TEXT...
                                                add a to-do (--top: make it the next one)
   todobar list [--all] [--json]                show open to-dos (--all: finished ones too)
@@ -28,6 +31,11 @@ Usage:
   todobar remind                               print (as JSON) the to-dos whose reminder is due now,
                                                and mark them as reminded
   todobar path                                 print where the list is saved
+
+  todobar space                                list the workspaces (separate boards)
+  todobar space add NAME                       add a workspace
+  todobar space rename NAME NEW                rename a workspace
+  todobar space rm NAME [--force]              remove a workspace (--force: with its to-dos)
 
   todobar status                               list the board's columns
   todobar status add NAME [--kind todo|started|done]
@@ -61,7 +69,13 @@ fn main() -> ExitCode {
 }
 
 fn run(args: &[String]) -> Result<String, String> {
-    let store = Store::new(data_dir());
+    // --space NAME (before the command) or TODOBAR_SPACE picks the workspace; main by default
+    let (space, args) = match args {
+        [flag, name, rest @ ..] if flag == "--space" => (name.clone(), rest),
+        _ => (std::env::var("TODOBAR_SPACE").unwrap_or_default(), args),
+    };
+    let base = data_dir();
+    let store = Store::new(space_dir(&base, &space).map_err(|e| e.to_string())?);
     let (cmd, rest) = match args.split_first() {
         None => return Ok(HELP.trim_end().to_string()),
         Some((c, r)) => (c.as_str(), r),
@@ -220,6 +234,7 @@ fn run(args: &[String]) -> Result<String, String> {
             })
         }
         "status" | "statuses" => status_cmd(&store, rest),
+        "space" | "spaces" => space_cmd(&base, rest),
         "edit" => {
             let (id, text) = rest.split_first().ok_or("usage: todobar edit ID TEXT...")?;
             let id = parse_id(id)?;
@@ -266,6 +281,56 @@ fn run(args: &[String]) -> Result<String, String> {
         "help" | "-h" | "--help" => Ok(HELP.trim_end().to_string()),
         "version" | "-V" | "--version" => Ok(format!("todobar {}", env!("CARGO_PKG_VERSION"))),
         other => Err(format!("unknown command '{other}' (see todobar help)")),
+    }
+}
+
+fn space_cmd(base: &std::path::Path, rest: &[String]) -> Result<String, String> {
+    let s = |e: Error| e.to_string();
+    let usage = "usage: todobar space [add NAME | rename NAME NEW | rm NAME]";
+    match rest {
+        [] => Ok(spaces(base).join("\n")),
+        [cmd, name @ ..] if cmd == "add" && !name.is_empty() => {
+            let name = space_name(&name.join(" ")).map_err(s)?;
+            let dir = space_dir(base, &name).map_err(s)?;
+            if name == MAIN_SPACE || dir.exists() {
+                return Err(format!("there is already a workspace '{name}'"));
+            }
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            Ok(format!("added the workspace {name}"))
+        }
+        [cmd, old, new] if cmd == "rename" => {
+            if old == MAIN_SPACE || new == MAIN_SPACE {
+                return Err("the main workspace cannot be renamed".into());
+            }
+            let from = space_dir(base, old).map_err(s)?;
+            let to = space_dir(base, new).map_err(s)?;
+            if !from.is_dir() {
+                return Err(format!("no workspace '{old}'"));
+            }
+            if to.exists() {
+                return Err(format!("there is already a workspace '{new}'"));
+            }
+            std::fs::rename(&from, &to).map_err(|e| e.to_string())?;
+            Ok(format!("renamed {old} to {new}"))
+        }
+        [cmd, name, force @ ..] if cmd == "rm" || cmd == "remove" => {
+            if name == MAIN_SPACE {
+                return Err("the main workspace cannot be removed".into());
+            }
+            let dir = space_dir(base, name).map_err(s)?;
+            if !dir.is_dir() {
+                return Err(format!("no workspace '{name}'"));
+            }
+            let n = Store::new(&dir).load().map_err(s)?.todos.len();
+            if n > 0 && !force.iter().any(|f| f == "--force") {
+                return Err(format!(
+                    "'{name}' has {n} to-do(s); add --force to remove it with them"
+                ));
+            }
+            std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+            Ok(format!("removed the workspace {name}"))
+        }
+        _ => Err(usage.into()),
     }
 }
 

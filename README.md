@@ -59,6 +59,8 @@ Tap Command+Shift or press **⌃⇧T** anywhere to open the window. It starts in
 | `p` | Priority: `h` / `l` pick Urgent · High · Medium · Low · None and Enter, or `1`–`4` (`0`: none) |
 | `x` | Finish the to-do (bring back a done one) |
 | `d` | Set the deadline: `h` / `l` pick Today · Tomorrow · +3d · +1w · None and Enter sets it, or type a date (12/20 15:00, fri); Esc cancels |
+| `w` | Switch workspaces (separate boards); also the name at the top left |
+| `⇧Space` | Make a new workspace |
 | `s` | Sort: as you arranged them, deadline, priority, newest, oldest, title (remembered) |
 | `t` | Move to the top |
 | `⌫` twice | Delete |
@@ -81,6 +83,7 @@ The key is kept in your login keychain and sent only to `api.linear.app`. TodoBa
 | `todobar priority ID urgent\|high\|medium\|low\|none` | Set the priority |
 | `todobar note ID TEXT...` | Set the details (no TEXT removes them) |
 | `todobar move ID STATUS` | Put it in a column (id or name) |
+| `todobar space` | The workspaces; `add NAME`, `rename NAME NEW`, `rm NAME [--force]`. Put `--space NAME` before any command to use that workspace |
 | `todobar status` | The columns; `add NAME [--kind todo\|started\|done]`, `rename`, `rm`, `left`, `right`, `kind` |
 | `todobar due ID WHEN` | Set the deadline (`none` removes it) |
 | `todobar list [--all] [--json]` | Show open to-dos (`--all`: finished ones too) |

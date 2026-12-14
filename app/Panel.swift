@@ -38,6 +38,11 @@ final class AppModel: ObservableObject {
     @Published var sort = SortOrder(rawValue: UserDefaults.standard.string(forKey: SortOrder.key) ?? "") ?? .manual
     @Published var sortOpen = false
     @Published var sortIndex = 0
+    /// The workspace shown (a separate board), the list of them, and the picker (w; Shift+Space makes one).
+    @Published var space = UserDefaults.standard.string(forKey: "space") ?? mainSpace
+    @Published var spaces = [mainSpace]
+    @Published var spacesOpen = false
+    @Published var spacesIndex = 0
     /// The to-do open in the detail view (Enter on a card).
     @Published var detail: Int?
     /// The column settings (⌘,).
@@ -81,7 +86,7 @@ final class AppModel: ObservableObject {
 
     func refresh() {
         DispatchQueue.global(qos: .utility).async { [cliPath] in
-            let r = runCLI(cliPath, ["json"])
+            let r = runCLI(cliPath, spaceArgs(self.space) + ["json"])
             DispatchQueue.main.async {
                 if r.ok, let snap = Snapshot.parse(r.out) {
                     self.failed = false
@@ -108,8 +113,9 @@ final class AppModel: ObservableObject {
 
     /// Run a change, show its error (for example a deadline the CLI could not read), then refresh.
     func change(_ args: [String], then: ((Bool) -> Void)? = nil) {
+        let space = self.space
         DispatchQueue.global(qos: .userInitiated).async { [cliPath] in
-            let r = runCLI(cliPath, args)
+            let r = runCLI(cliPath, spaceArgs(space) + args)
             DispatchQueue.main.async {
                 self.lastError = r.ok ? nil : r.err.replacingOccurrences(of: "todobar: ", with: "")
                 then?(r.ok)
@@ -158,8 +164,10 @@ final class AppModel: ObservableObject {
         focus = .list
         paletteOpen = false
         settingsOpen = false
+        spacesOpen = false
         detail = nil
         pendingDelete = nil
+        refreshSpaces()
         lastError = nil
         if gridPosition(selection, in: columns) == nil { selection = gridMoved(nil, in: columns, dx: 0, dy: 0) }
     }
@@ -411,10 +419,11 @@ final class AppModel: ObservableObject {
         let st = lanes.indices.contains(column) ? lanes[column].status : nil
         let firstTodo = snapshot.statuses.first { $0.kind == .todo }
         let move = st.flatMap { $0 == firstTodo ? nil : $0.id }  // the first To do column is where add puts it
+        let sp = spaceArgs(space)
         DispatchQueue.global(qos: .userInitiated).async { [cliPath] in
-            let r = runCLI(cliPath, args)
+            let r = runCLI(cliPath, sp + args)
             let id = addedID(r.out)
-            if r.ok, let move, let id { _ = runCLI(cliPath, ["move", String(id), move]) }
+            if r.ok, let move, let id { _ = runCLI(cliPath, sp + ["move", String(id), move]) }
             DispatchQueue.main.async {
                 self.lastError = r.ok ? nil : r.err.replacingOccurrences(of: "todobar: ", with: "")
                 if r.ok {
@@ -435,6 +444,86 @@ final class AppModel: ObservableObject {
     func open(_ identifier: String) {
         guard let s = linear.first(where: { $0.identifier == identifier })?.url, let u = URL(string: s) else { return }
         NSWorkspace.shared.open(u)
+    }
+
+    // MARK: workspaces (w, Shift+Space)
+
+    func refreshSpaces() {
+        DispatchQueue.global(qos: .utility).async { [cliPath] in
+            let r = runCLI(cliPath, ["space"])
+            let list = r.out.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+            DispatchQueue.main.async {
+                if r.ok, !list.isEmpty, list != self.spaces { self.spaces = list }
+                if !self.spaces.contains(self.space) { self.switchSpace(mainSpace) }
+            }
+        }
+    }
+
+    func openSpaces() {
+        refreshSpaces()
+        paletteOpen = false
+        sortOpen = false
+        settingsOpen = false
+        detail = nil
+        spacesIndex = spaces.firstIndex(of: space) ?? 0
+        spacesOpen = true
+    }
+
+    /// Shift+Space: name a new workspace.
+    func startNewSpace() {
+        openSpaces()
+        draft = ""
+        focus = .spaceName
+    }
+
+    func switchSpace(_ name: String) {
+        spacesOpen = false
+        focus = .list
+        guard name != space else { return }
+        space = name
+        UserDefaults.standard.set(name, forKey: "space")
+        snapshot = Snapshot(bar: "☐", todos: [])
+        selection = nil
+        detail = nil
+        settingsOpen = false
+        lastError = nil
+        refresh()
+    }
+
+    func submitSpaceName() {
+        let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { focus = .list; return }
+        DispatchQueue.global(qos: .userInitiated).async { [cliPath] in
+            let r = runCLI(cliPath, ["space", "add", name])
+            DispatchQueue.main.async {
+                self.lastError = r.ok ? nil : r.err.replacingOccurrences(of: "todobar: ", with: "")
+                guard r.ok else { return }
+                self.draft = ""
+                if !self.spaces.contains(name) { self.spaces.append(name) }
+                self.switchSpace(name)
+                self.refreshSpaces()
+            }
+        }
+    }
+
+    /// j/k move, Enter or a number switches, n makes a new one, Esc (or w) closes.
+    private func spacesKey(_ e: NSEvent) -> Bool {
+        let c = e.charactersIgnoringModifiers ?? ""
+        let n = spaces.count
+        switch e.keyCode {
+        case KeyCode.escape: spacesOpen = false
+        case KeyCode.enter: if spaces.indices.contains(spacesIndex) { switchSpace(spaces[spacesIndex]) }
+        case KeyCode.down: spacesIndex = min(spacesIndex + 1, n - 1)
+        case KeyCode.up: spacesIndex = max(spacesIndex - 1, 0)
+        case KeyCode.space where e.modifierFlags.contains(.shift): startNewSpace()
+        default:
+            if c == "j" { spacesIndex = min(spacesIndex + 1, n - 1) }
+            else if c == "k" { spacesIndex = max(spacesIndex - 1, 0) }
+            else if c == "w" { spacesOpen = false }
+            else if c == "n" { draft = ""; focus = .spaceName }
+            else if let d = Int(c), d >= 1, d <= n { switchSpace(spaces[d - 1]) }
+        }
+        return true
     }
 
     // MARK: sort (s)
@@ -481,6 +570,7 @@ final class AppModel: ObservableObject {
         paletteOpen = false
         switch c {
         case .new: startNew()
+        case .spaces: openSpaces()
         case .columns: openSettings()
         case .refresh: refresh(); refreshLinear(force: true)
         default: runCommand(c)
@@ -519,6 +609,7 @@ final class AppModel: ObservableObject {
         let mods = e.modifierFlags.intersection([.command, .control, .option])
         if paletteOpen { return paletteKey(e) }
         if sortOpen { return sortKey(e) }
+        if spacesOpen && focus != .spaceName { return spacesKey(e) }
         if mods == [.command] && e.charactersIgnoringModifiers == "k" {
             openPalette(); return true
         }
@@ -569,6 +660,7 @@ final class AppModel: ObservableObject {
             case .editText(let id): submitEdit(id); return true
             case .newCard(let c): submitNew(column: c); return true
             case .statusName: submitStatusName(); return true
+            case .spaceName: submitSpaceName(); return true
             case .add: submitInput(); return true
             default: break
             }
@@ -603,6 +695,11 @@ final class AppModel: ObservableObject {
         if focus != .list { return false }
         guard mods.isEmpty else { return false }
         if typing { NSApp.keyWindow?.makeFirstResponder(nil) }  // a stray focused field must not eat h/j/k/l
+        // Shift+Space: a new workspace (Space alone grabs a card)
+        if e.keyCode == KeyCode.space && e.modifierFlags.contains(.shift) {
+            if !e.isARepeat { startNewSpace() }
+            return true
+        }
         if settingsOpen { return settingsKey(e) }
         if let id = detail { return detailKey(e, id) }
         if e.keyCode == KeyCode.space {
@@ -661,6 +758,7 @@ final class AppModel: ObservableObject {
         case .dueDate: if case .todo(let id) = selection { startDue(id) }
         case .priority: if case .todo(let id) = selection { startPriority(id) }
         case .sort: openSort()
+        case .spaces: openSpaces()
         case .edit:
             switch selection {
             case .todo(let id), .done(let id): startEdit(id)
@@ -747,6 +845,8 @@ struct PanelView: View {
                     palette.frame(maxHeight: .infinity, alignment: .top)
                 } else if model.sortOpen {
                     sortPicker.frame(maxHeight: .infinity, alignment: .top)
+                } else if model.spacesOpen {
+                    spacesPicker.frame(maxHeight: .infinity, alignment: .top)
                 } else if model.settingsOpen {
                     ColumnSettings(model: model, field: $field)
                 } else if let id = model.detail, let t = model.todo(id) {
@@ -790,6 +890,23 @@ struct PanelView: View {
 
     private var input: some View {
         HStack(spacing: 10) {
+            // the workspace: click (or w) to switch, Shift+Space for a new one
+            Button {
+                if model.spacesOpen { model.spacesOpen = false } else { model.openSpaces() }
+            } label: {
+                HStack(spacing: 6) {
+                    RoundedRectangle(cornerRadius: 4).fill(Look.accent).frame(width: 16, height: 16)
+                        .overlay(Text(String(spaceTitle(model.space).prefix(1))).font(.system(size: 10, weight: .bold)).foregroundColor(.white))
+                    Text(spaceTitle(model.space)).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundColor(Look.faint)
+                }
+                .padding(.horizontal, 8).frame(height: 28)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(tr("Workspace  w · new: ⇧Space", "ワークスペース  w ・ 新しく: ⇧Space"))
+            Rectangle().fill(Look.hairline).frame(width: 1, height: 20)
             // Only takes keys after f or / (or a click), so h/j/k/l always move on the board
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 14, weight: .medium))
@@ -955,6 +1072,65 @@ struct PanelView: View {
             .padding(.horizontal, 6).padding(.vertical, 6)
     }
 
+    // MARK: workspace picker (w)
+
+    private var spacesPicker: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(tr("Workspaces", "ワークスペース")).font(.system(size: 18, weight: .semibold))
+                Spacer()
+                Button { model.draft = ""; model.focus = .spaceName } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
+                        Text(tr("New workspace", "新しいワークスペース")).font(.system(size: 12.5, weight: .medium))
+                    }
+                    .foregroundColor(.white).padding(.horizontal, 10).frame(height: 28)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Look.accent))
+                }
+                .buttonStyle(.plain).help(tr("New workspace  ⇧Space", "新しいワークスペース  ⇧Space"))
+            }
+            .padding(.horizontal, 20).padding(.top, 18)
+            Text(tr("Each workspace is a separate board: its own cards and statuses.", "ワークスペースごとに別のボードです（カードもステータスも別）。"))
+                .font(.system(size: 12)).foregroundColor(Look.faint).padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 12)
+            ForEach(Array(model.spaces.enumerated()), id: \.offset) { i, sp in
+                let on = i == model.spacesIndex && model.focus != .spaceName
+                HStack(spacing: 12) {
+                    Text("\(i + 1)").font(.system(size: 11.5).monospacedDigit()).foregroundColor(Look.faint).frame(width: 16)
+                    RoundedRectangle(cornerRadius: 4).fill(sp == model.space ? Look.accent : Color.primary.opacity(0.15)).frame(width: 18, height: 18)
+                        .overlay(Text(String(spaceTitle(sp).prefix(1))).font(.system(size: 10.5, weight: .bold)).foregroundColor(.white))
+                    Text(spaceTitle(sp)).font(.system(size: 14))
+                    Spacer()
+                    if sp == model.space { Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundColor(Look.accent) }
+                }
+                .padding(.horizontal, 10).frame(height: 38)
+                .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color.primary.opacity(0.07) : .clear))
+                .overlay(alignment: .leading) {
+                    if on { Capsule().fill(Look.accent).frame(width: 2.5).padding(.vertical, 10) }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { model.switchSpace(sp) }
+                .padding(.horizontal, 10)
+            }
+            if model.focus == .spaceName {
+                HStack(spacing: 12) {
+                    Text("+").font(.system(size: 13)).foregroundColor(Look.accent).frame(width: 16)
+                    TextField(tr("New workspace name (e.g. Work, Home)", "新しいワークスペースの名前（例: 仕事・個人）"), text: $model.draft)
+                        .textFieldStyle(.plain).font(.system(size: 14))
+                        .focused($field, equals: .spaceName)
+                        .onSubmit(model.submitSpaceName)
+                    Button(tr("Make", "作る")) { model.submitSpaceName() }.buttonStyle(.plain)
+                        .font(.system(size: 12.5, weight: .medium)).foregroundColor(Look.accent)
+                    Button(tr("Cancel", "やめる")) { model.focus = .list }.buttonStyle(.plain)
+                        .font(.system(size: 12.5)).foregroundColor(Look.faint)
+                }
+                .padding(.horizontal, 10).frame(height: 40)
+                .background(RoundedRectangle(cornerRadius: 6).strokeBorder(Look.accent.opacity(0.6), lineWidth: 1))
+                .padding(.horizontal, 10)
+            }
+            if let e = model.lastError { Text(e).font(.system(size: 12)).foregroundColor(.red).padding(.horizontal, 20).padding(.top, 8) }
+        }
+    }
+
     // MARK: sort picker (s)
 
     private var sortPicker: some View {
@@ -1043,6 +1219,8 @@ struct PanelView: View {
     private var hints: [(String, String)] {
         if model.paletteOpen { return [("↵", tr("Run", "実行")), ("esc", tr("Back", "戻る"))] }
         if model.sortOpen { return [("j k", tr("Choose", "選ぶ")), ("↵", tr("Sort", "並べる")), ("esc", tr("Back", "戻る"))] }
+        if model.focus == .spaceName { return [("↵", tr("Make", "作る")), ("esc", tr("Cancel", "やめる"))] }
+        if model.spacesOpen { return [("j k", tr("Choose", "選ぶ")), ("↵", tr("Switch", "切り替え")), ("⇧space", tr("New", "新しく")), ("esc", tr("Back", "戻る"))] }
         if model.grabbing {
             return [("hjkl", tr("Move the card", "カードを動かす")), ("space", tr("Drop", "置く"))]
         }

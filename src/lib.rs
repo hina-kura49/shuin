@@ -545,6 +545,45 @@ pub fn truncate(text: &str, max: usize) -> String {
     s
 }
 
+/// The workspace everyone uses unless they choose another. Its list is `todos.json` in the data
+/// directory itself, so lists made before workspaces existed are simply the main one.
+pub const MAIN_SPACE: &str = "main";
+
+/// A workspace name made safe as a directory name, or an error.
+pub fn space_name(name: &str) -> Result<String, Error> {
+    let n = clean(name).replace(['/', ':', '\\'], "-");
+    if n.is_empty() || n == "." || n == ".." || n.starts_with('.') {
+        return Err(Error::Status(format!(
+            "'{name}' cannot be a workspace name"
+        )));
+    }
+    Ok(n)
+}
+
+/// The directory of a workspace's list: the data directory for the main one, `spaces/NAME` for others.
+pub fn space_dir(base: &Path, name: &str) -> Result<PathBuf, Error> {
+    if name.is_empty() || name == MAIN_SPACE {
+        return Ok(base.to_path_buf());
+    }
+    Ok(base.join("spaces").join(space_name(name)?))
+}
+
+/// Every workspace: the main one first, then the others by name.
+pub fn spaces(base: &Path) -> Vec<String> {
+    let mut out: Vec<String> = fs::read_dir(base.join("spaces"))
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter(|e| e.path().is_dir())
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|n| !n.starts_with('.'))
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort();
+    out.insert(0, MAIN_SPACE.to_string());
+    out
+}
+
 /// Where the list lives.
 pub fn data_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("TODOBAR_DIR").filter(|d| !d.is_empty()) {
@@ -750,6 +789,22 @@ mod tests {
         assert_eq!(parse_priority("low"), Some(4));
         assert_eq!(parse_priority("nope"), None);
         assert_eq!(priority_name(2), "high");
+    }
+
+    #[test]
+    fn workspaces() {
+        let dir = std::env::temp_dir().join(format!("todobar-spaces-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(space_dir(&dir, "main").unwrap(), dir);
+        assert_eq!(space_dir(&dir, "").unwrap(), dir);
+        assert_eq!(space_dir(&dir, "仕事").unwrap(), dir.join("spaces/仕事"));
+        assert_eq!(space_name("a/b").unwrap(), "a-b");
+        assert!(space_name("..").is_err() && space_name("  ").is_err());
+        fs::create_dir_all(dir.join("spaces/仕事")).unwrap();
+        fs::create_dir_all(dir.join("spaces/個人")).unwrap();
+        assert_eq!(spaces(&dir), ["main", "仕事", "個人"]);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

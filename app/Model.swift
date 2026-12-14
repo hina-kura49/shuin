@@ -448,7 +448,7 @@ struct Grab: Equatable {
 /// What a key does on the board (when no text field is being typed in).
 enum ListKey: Equatable {
     case down, up, left, right, first, last, moveLeft, moveRight, moveUp, moveDown
-    case activate, finish, dueDate, priority, sort, edit, top, delete, new, find, palette, refresh
+    case activate, finish, dueDate, priority, sort, spaces, edit, top, delete, new, find, palette, refresh
 }
 
 /// Key codes that do not come as characters.
@@ -482,6 +482,7 @@ func listKey(chars: String, keyCode: UInt16) -> ListKey? {
     case "d": return .dueDate
     case "p": return .priority
     case "s": return .sort
+    case "w": return .spaces
     case "e": return .edit
     case "t": return .top
     case "n", "a": return .new
@@ -497,7 +498,7 @@ func listKey(chars: String, keyCode: UInt16) -> ListKey? {
 enum Focus: Hashable {
     /// `.add` is the input at the top (find); `.newCard(column)` is a new card being written in a column;
     /// `.editNote(id)` the details of a to-do; `.statusName` a column's name in the column settings.
-    case list, add, editText(Int), editDue(Int), newCard(Int), editNote(Int), statusName, editPriority(Int)
+    case list, add, editText(Int), editDue(Int), newCard(Int), editNote(Int), statusName, editPriority(Int), spaceName
 
     func tabbed(back: Bool) -> Focus {
         self == .add ? .list : .add
@@ -509,6 +510,19 @@ let duePresets: [(label: String, when: String)] = [
     (tr("Today", "今日"), "today"), (tr("Tomorrow", "明日"), "tomorrow"), ("+3d", "+3d"), ("+1w", "+1w"),
     (tr("None", "なし"), "none"),
 ]
+
+// MARK: - Workspaces (separate boards)
+
+let mainSpace = "main"
+
+/// What to put before a CLI command to use a workspace (nothing for the main one).
+func spaceArgs(_ space: String) -> [String] {
+    space.isEmpty || space == mainSpace ? [] : ["--space", space]
+}
+
+func spaceTitle(_ space: String) -> String {
+    space.isEmpty || space == mainSpace ? tr("Main", "メイン") : space
+}
 
 /// The choices of the priority picker (p), in order, and the value the CLI takes.
 let priorityPresets: [(label: String, value: Int)] = [
@@ -585,11 +599,12 @@ struct ModifierTap {
 
 /// Everything that would otherwise need the mouse.
 enum Command: CaseIterable, Equatable {
-    case new, columns, refresh, linear, copyInstructions, revealFile, accessibility, toggleMenuBar, toggleLogin, quit
+    case new, spaces, columns, refresh, linear, copyInstructions, revealFile, accessibility, toggleMenuBar, toggleLogin, quit
 
     var title: String {
         switch self {
         case .new: return tr("New to-do", "新しく作る")
+        case .spaces: return tr("Workspaces (switch, new)", "ワークスペース（切り替え・新しく）")
         case .columns: return tr("Statuses (add, rename, reorder, remove)", "ステータスの設定（足す・名前・種類・並び・消す）")
         case .refresh: return tr("Refresh", "更新")
         case .linear: return tr("Linear settings (API key, current cycle)", "Linear の設定（API キー・今のサイクル）")
@@ -605,6 +620,7 @@ enum Command: CaseIterable, Equatable {
     var key: String? {
         switch self {
         case .new: return "n"
+        case .spaces: return "w"
         case .columns: return "⌘,"
         case .refresh: return "r"
         default: return nil

@@ -353,7 +353,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             let svc = SMAppService.mainApp
             if svc.status == .enabled { try? svc.unregister() } else { try? svc.register() }
         case .quit: NSApp.terminate(nil)
-        case .new, .columns, .refresh: break  // handled by the model
+        case .new, .spaces, .columns, .refresh: break  // handled by the model
         }
     }
 
@@ -399,12 +399,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     private func remind() {
         DispatchQueue.global(qos: .utility).async { [model] in
             guard let model else { return }
-            let r = runCLI(model.cliPath, ["remind"])
-            guard r.ok, let data = r.out.data(using: .utf8),
-                  let list = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]], !list.isEmpty
-            else { return }
-            let todos = list.compactMap(Todo.init)
-            DispatchQueue.main.async { todos.forEach(self.notify) }
+            // every workspace, not only the one shown
+            let spaces = runCLI(model.cliPath, ["space"]).out.split(separator: "\n").map(String.init)
+            for sp in spaces.isEmpty ? [mainSpace] : spaces {
+                let r = runCLI(model.cliPath, spaceArgs(sp) + ["remind"])
+                guard r.ok, let data = r.out.data(using: .utf8),
+                      let list = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]], !list.isEmpty
+                else { continue }
+                let todos = list.compactMap(Todo.init)
+                DispatchQueue.main.async { todos.forEach(self.notify) }
+            }
         }
     }
 
@@ -479,7 +483,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     }
 
     private func revealFile() {
-        let path = runCLI(model.cliPath, ["path"]).out.trimmingCharacters(in: .whitespacesAndNewlines)
+        let path = runCLI(model.cliPath, spaceArgs(model.space) + ["path"]).out.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !path.isEmpty else { return }
         let url = URL(fileURLWithPath: path)
         if FileManager.default.fileExists(atPath: path) {
