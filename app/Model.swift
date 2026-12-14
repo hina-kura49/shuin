@@ -297,7 +297,7 @@ let helpSections: [(title: String, keys: [(String, String)])] = [
         ("space", tr("Put it down", "離す")), ("H L", tr("To the next column", "となりの列へ")),
     ]),
     (tr("Board", "ボード"), [
-        ("s", tr("Sort", "並び替え")), ("w", tr("Workspaces", "ワークスペース")), ("⇧ space", tr("New workspace", "新しいワークスペース")),
+        ("s", tr("Sort", "並び替え")), ("⇧ space", tr("Workspaces", "ワークスペース")), ("w", tr("Workspaces (same)", "ワークスペース（同じ）")),
         ("⌘ ,", tr("Statuses (columns)", "ステータス（列）")), ("⌘ K", tr("Commands", "コマンド")), ("?", tr("This list", "この一覧")),
     ]),
 ]

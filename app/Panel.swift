@@ -42,7 +42,7 @@ final class AppModel: ObservableObject {
     @Published var sort = SortOrder(rawValue: UserDefaults.standard.string(forKey: SortOrder.key) ?? "") ?? .manual
     @Published var sortOpen = false
     @Published var sortIndex = 0
-    /// The workspace shown (a separate board), the list of them, and the picker (w; Shift+Space makes one).
+    /// The workspace shown (a separate board), the list of them, and the picker (w or Shift+Space; n makes one).
     @Published var space = UserDefaults.standard.string(forKey: "space") ?? mainSpace
     @Published var spaces = [mainSpace]
     @Published var spacesOpen = false
@@ -470,7 +470,7 @@ final class AppModel: ObservableObject {
         NSWorkspace.shared.open(u)
     }
 
-    // MARK: workspaces (w, Shift+Space)
+    // MARK: workspaces (w or Shift+Space to switch, n in the picker for a new one)
 
     func refreshSpaces() {
         DispatchQueue.global(qos: .utility).async { [cliPath] in
@@ -493,7 +493,7 @@ final class AppModel: ObservableObject {
         spacesOpen = true
     }
 
-    /// Shift+Space: name a new workspace.
+    /// n in the picker (or its + button): name a new workspace.
     func startNewSpace() {
         openSpaces()
         draft = ""
@@ -539,7 +539,8 @@ final class AppModel: ObservableObject {
         case KeyCode.enter: if spaces.indices.contains(spacesIndex) { switchSpace(spaces[spacesIndex]) }
         case KeyCode.down: spacesIndex = min(spacesIndex + 1, n - 1)
         case KeyCode.up: spacesIndex = max(spacesIndex - 1, 0)
-        case KeyCode.space where e.modifierFlags.contains(.shift): startNewSpace()
+        case KeyCode.space where e.modifierFlags.contains(.shift): if !e.isARepeat { spacesOpen = false }
+        case KeyCode.space: if spaces.indices.contains(spacesIndex) { switchSpace(spaces[spacesIndex]) }
         default:
             if c == "j" { spacesIndex = min(spacesIndex + 1, n - 1) }
             else if c == "k" { spacesIndex = max(spacesIndex - 1, 0) }
@@ -733,9 +734,9 @@ final class AppModel: ObservableObject {
         if focus != .list { return false }
         guard mods.isEmpty else { return false }
         if typing { NSApp.keyWindow?.makeFirstResponder(nil) }  // a stray focused field must not eat h/j/k/l
-        // Shift+Space: a new workspace (Space alone grabs a card)
+        // Shift+Space: the workspaces, to switch (Space alone grabs a card). n there makes a new one.
         if e.keyCode == KeyCode.space && e.modifierFlags.contains(.shift) {
-            if !e.isARepeat { startNewSpace() }
+            if !e.isARepeat { openSpaces() }
             return true
         }
         if settingsOpen { return settingsKey(e) }
@@ -933,7 +934,7 @@ struct PanelView: View {
 
     private var input: some View {
         HStack(spacing: 10) {
-            // the workspace: click (or w) to switch, Shift+Space for a new one
+            // the workspace: click (or w / Shift+Space) to switch; n there for a new one
             Button {
                 if model.spacesOpen { model.spacesOpen = false } else { model.openSpaces() }
             } label: {
@@ -948,7 +949,7 @@ struct PanelView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(tr("Workspace  w · new: ⇧Space", "ワークスペース  w ・ 新しく: ⇧Space"))
+            .help(tr("Workspaces  w or ⇧Space", "ワークスペース  w か ⇧Space"))
             Rectangle().fill(Look.hairline).frame(width: 1, height: 20)
             // Only takes keys after f or / (or a click), so h/j/k/l always move on the board
             Image(systemName: "magnifyingglass")
@@ -1133,7 +1134,7 @@ struct PanelView: View {
                     .foregroundColor(.white).padding(.horizontal, 10).frame(height: 28)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Look.accent))
                 }
-                .buttonStyle(.plain).help(tr("New workspace  ⇧Space", "新しいワークスペース  ⇧Space"))
+                .buttonStyle(.plain).help(tr("New workspace  n", "新しいワークスペース  n"))
             }
             .padding(.horizontal, 20).padding(.top, 18)
             Text(tr("Each workspace is a separate board: its own cards and statuses.", "ワークスペースごとに別のボードです（カードもステータスも別）。"))
@@ -1267,7 +1268,7 @@ struct PanelView: View {
         if model.paletteOpen { return [("↵", tr("Run", "実行")), ("esc", tr("Back", "戻る"))] }
         if model.sortOpen { return [("j k", tr("Choose", "選ぶ")), ("↵", tr("Sort", "並べる")), ("esc", tr("Back", "戻る"))] }
         if model.focus == .spaceName { return [("↵", tr("Make", "作る")), ("esc", tr("Cancel", "やめる"))] }
-        if model.spacesOpen { return [("j k", tr("Choose", "選ぶ")), ("↵", tr("Switch", "切り替え")), ("⇧space", tr("New", "新しく")), ("esc", tr("Back", "戻る"))] }
+        if model.spacesOpen { return [("j k", tr("Choose", "選ぶ")), ("↵", tr("Switch", "切り替え")), ("n", tr("New", "新しく")), ("esc", tr("Back", "戻る"))] }
         if model.grabbing {
             return [("hjkl", tr("Move the card", "カードを動かす")), ("space", tr("Drop", "置く"))]
         }
