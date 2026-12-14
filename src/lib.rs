@@ -4,6 +4,9 @@
 //! Every change takes an exclusive lock on `todos.lock`, reads the file, changes it and writes it back
 //! through a temporary file and a rename, so several Claude Code sessions can add items at the same time.
 
+pub mod due;
+
+use due::{Due, Now};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -12,6 +15,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The longest text the menu bar shows for the next item, in characters.
 pub const BAR_TEXT_MAX: usize = 24;
+/// Reminders older than this are dropped instead of sent.
+pub const REMINDER_MAX_AGE_HOURS: i64 = 12;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Todo {
@@ -26,6 +31,11 @@ pub struct Todo {
     /// Who added it, for example "claude" (free text, optional).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due: Option<Due>,
+    /// The deadline (its key) that a reminder was already sent for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notified: Option<String>,
 }
 
 /// The whole file. Open items keep their order in `todos`; the first open item is "next".
@@ -102,6 +112,8 @@ impl List {
             created: at,
             done_at: None,
             source,
+            due: None,
+            notified: None,
         };
         if top {
             self.todos.insert(0, todo);
@@ -132,6 +144,36 @@ impl List {
         }
         self.find(id)?.text = text;
         Ok(())
+    }
+
+    pub fn set_due(&mut self, id: u64, due: Option<Due>) -> Result<(), Error> {
+        let t = self.find(id)?;
+        t.due = due;
+        t.notified = None;
+        Ok(())
+    }
+
+    /// Open to-dos whose reminder time has come and that were not reminded yet. Marks them as reminded.
+    /// Reminders older than `REMINDER_MAX_AGE_HOURS` are marked without being returned, so a Mac that
+    /// was off for a week does not get a pile of old reminders.
+    pub fn take_reminders(&mut self, now: Now) -> Vec<Todo> {
+        let now_dt = now.date.to_datetime(now.time);
+        let oldest = now_dt
+            .checked_sub(jiff::ToSpan::hours(REMINDER_MAX_AGE_HOURS))
+            .unwrap_or(now_dt);
+        let mut out = vec![];
+        for t in self.todos.iter_mut().filter(|t| !t.done) {
+            let Some(due) = t.due else { continue };
+            let key = due.key();
+            if t.notified.as_deref() == Some(key.as_str()) || due.notify_at() > now_dt {
+                continue;
+            }
+            t.notified = Some(key);
+            if due.notify_at() >= oldest {
+                out.push(t.clone());
+            }
+        }
+        out
     }
 
     pub fn remove(&mut self, id: u64) -> Result<Todo, Error> {
@@ -339,6 +381,31 @@ mod tests {
         l.add("second", false, None, 0).unwrap();
         l.set_done(1, true, 0).unwrap();
         assert_eq!(l.bar_text(), "☐ 1 · second");
+    }
+
+    #[test]
+    fn reminders_fire_once_and_skip_old_ones() {
+        use jiff::civil::date;
+        let mut l = list();
+        let now = Now::at(date(2026, 12, 14).at(15, 0, 0, 0));
+        for (text, key) in [
+            ("due now", "2026-12-14T15:00"),
+            ("date only, 9:00 today", "2026-12-14"),
+            ("later", "2026-12-14T16:00"),
+            ("last week", "2026-12-07T10:00"),
+        ] {
+            let id = l.add(text, false, None, 0).unwrap();
+            l.set_due(id, Due::parse_key(key)).unwrap();
+        }
+        let id = l.add("done already", false, None, 0).unwrap();
+        l.set_due(id, Due::parse_key("2026-12-14T14:00")).unwrap();
+        l.set_done(id, true, 0).unwrap();
+        let got: Vec<_> = l.take_reminders(now).into_iter().map(|t| t.text).collect();
+        assert_eq!(got, ["due now", "date only, 9:00 today"]);
+        assert!(l.take_reminders(now).is_empty());
+        // changing the deadline allows a new reminder
+        l.set_due(1, Due::parse_key("2026-12-14T15:00")).unwrap();
+        assert_eq!(l.take_reminders(now).len(), 1);
     }
 
     #[test]

@@ -1,21 +1,29 @@
 use std::process::ExitCode;
+use todobar::due::{self, Now};
 use todobar::{Error, List, Store, Todo, data_dir, now};
 
 const HELP: &str = "\
 todobar - a to-do list in the macOS menu bar
 
 Usage:
-  todobar add [--top] [--from NAME] TEXT...   add a to-do (--top: make it the next one)
+  todobar add [--top] [--due WHEN] [--from NAME] TEXT...
+                                               add a to-do (--top: make it the next one)
   todobar list [--all] [--json]                show open to-dos (--all: finished ones too)
   todobar done ID...                           mark as done
   todobar undo ID...                           mark as not done
   todobar edit ID TEXT...                      change the text
+  todobar due ID WHEN                          set the deadline (WHEN: none to remove it)
   todobar top ID                               move to the top (the next one)
   todobar rm ID...                             delete
   todobar clear                                delete every finished to-do
   todobar show                                 print the menu bar text
   todobar json                                 print the menu bar text and every to-do as JSON
+  todobar remind                               print (as JSON) the to-dos whose reminder is due now,
+                                               and mark them as reminded
   todobar path                                 print where the list is saved
+
+WHEN is a date, a time or both: 2026-12-20 15:00, 12/20, tomorrow 9:00, fri, +3d, 15:00,
+or in Japanese: 明日 15時, 金曜, 12月20日. A deadline without a time is reminded at 9:00 that day.
 
 The list is saved in ~/Library/Application Support/todobar/todos.json (set TODOBAR_DIR to change it).
 ";
@@ -47,12 +55,16 @@ fn run(args: &[String]) -> Result<String, String> {
         "add" => {
             let mut top = false;
             let mut from = None;
+            let mut due_arg = None;
             let mut words = vec![];
             let mut it = rest.iter();
             while let Some(a) = it.next() {
                 match a.as_str() {
                     "--top" => top = true,
                     "--from" => from = Some(it.next().ok_or("--from needs a name")?.clone()),
+                    "--due" => {
+                        due_arg = Some(it.next().ok_or("--due needs a date or time")?.clone())
+                    }
                     "--" => {
                         words.extend(it.by_ref().cloned());
                     }
@@ -60,10 +72,38 @@ fn run(args: &[String]) -> Result<String, String> {
                 }
             }
             let text = words.join(" ");
+            let due = match due_arg {
+                Some(w) => due::parse(&w, Now::local())?,
+                None => None,
+            };
             let id = store
-                .update(|l| l.add(&text, top, from, now()))
+                .update(|l| {
+                    let id = l.add(&text, top, from, now())?;
+                    l.set_due(id, due)?;
+                    Ok(id)
+                })
                 .map_err(s)?;
-            Ok(format!("added #{id}: {}", todobar::clean(&text)))
+            Ok(format!(
+                "added #{id}: {}{}",
+                todobar::clean(&text),
+                due_suffix(due)
+            ))
+        }
+        "due" => {
+            let (id, when) = rest.split_first().ok_or("usage: todobar due ID WHEN")?;
+            let id = parse_id(id)?;
+            let due = due::parse(&when.join(" "), Now::local())?;
+            store.update(|l| l.set_due(id, due)).map_err(s)?;
+            Ok(match due {
+                Some(d) => format!("#{id} is due {}", d.display()),
+                None => format!("#{id} has no deadline"),
+            })
+        }
+        "remind" => {
+            let got = store
+                .update(|l| Ok(l.take_reminders(Now::local())))
+                .map_err(s)?;
+            serde_json::to_string(&got).map_err(|e| e.to_string())
         }
         "list" | "ls" => {
             let all = rest.iter().any(|a| a == "--all" || a == "-a");
@@ -80,10 +120,11 @@ fn run(args: &[String]) -> Result<String, String> {
                 .iter()
                 .map(|t| {
                     format!(
-                        "{} #{} {}",
+                        "{} #{} {}{}",
                         if t.done { "[x]" } else { "[ ]" },
                         t.id,
-                        t.text
+                        t.text,
+                        due_suffix(t.due)
                     )
                 })
                 .collect::<Vec<_>>()
@@ -139,12 +180,41 @@ fn run(args: &[String]) -> Result<String, String> {
     }
 }
 
-/// What the menu bar app reads.
+/// " (due 2026-12-20 15:00)", or nothing.
+fn due_suffix(due: Option<due::Due>) -> String {
+    due.map(|d| format!(" (due {})", d.display()))
+        .unwrap_or_default()
+}
+
+/// What the menu bar app (and other tools, such as a Raycast extension) read.
+/// Every to-do gets `due_state` (overdue / today / soon / later) worked out from the current time.
 fn app_json(list: &List) -> String {
+    let now = Now::local();
+    let todos: Vec<serde_json::Value> = list
+        .todos
+        .iter()
+        .map(|t| {
+            let mut v = serde_json::to_value(t).unwrap_or_default();
+            if let (Some(d), Some(obj)) = (t.due, v.as_object_mut()) {
+                obj.insert(
+                    "due_state".into(),
+                    serde_json::to_value(d.state(now)).unwrap_or_default(),
+                );
+            }
+            v
+        })
+        .collect();
+    let count = |st: due::DueState| {
+        list.open()
+            .filter(|t| t.due.map(|d| d.state(now)) == Some(st))
+            .count()
+    };
     serde_json::json!({
         "bar": list.bar_text(),
         "open": list.open_count(),
-        "todos": list.todos,
+        "overdue": count(due::DueState::Overdue),
+        "today": count(due::DueState::Today),
+        "todos": todos,
     })
     .to_string()
 }

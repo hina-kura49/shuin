@@ -95,3 +95,25 @@ fn parallel_adds_keep_every_item() {
     }
     assert_eq!(e.out(&["list"]).lines().count(), 16);
 }
+
+#[test]
+fn deadlines() {
+    let e = Env::new("due");
+    let out = e.out(&["add", "--due", "2020-01-01 10:00", "old thing"]);
+    assert_eq!(out, "added #1: old thing (due 2020-01-01 10:00)");
+    e.out(&["add", "new thing"]);
+    assert_eq!(e.out(&["due", "2", "2099-12-31"]), "#2 is due 2099-12-31");
+    assert_eq!(
+        e.out(&["list"]),
+        "[ ] #1 old thing (due 2020-01-01 10:00)\n[ ] #2 new thing (due 2099-12-31)"
+    );
+    let json: serde_json::Value = serde_json::from_str(&e.out(&["json"])).unwrap();
+    assert_eq!(json["overdue"], 1);
+    assert_eq!(json["todos"][0]["due"], "2020-01-01T10:00");
+    assert_eq!(json["todos"][0]["due_state"], "overdue");
+    assert_eq!(json["todos"][1]["due_state"], "later");
+    // too old to remind, so nothing is sent, but it is marked
+    assert_eq!(e.out(&["remind"]), "[]");
+    assert_eq!(e.out(&["due", "2", "none"]), "#2 has no deadline");
+    assert!(!e.run(&["due", "2", "someday"]).status.success());
+}
