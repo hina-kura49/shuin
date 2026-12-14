@@ -74,16 +74,18 @@ struct Todo: Equatable, Identifiable {
     let id: Int
     let text: String
     let done: Bool
+    let doing: Bool
     let doneAt: Int?
     let source: String?
     let dueKey: String?
     let dueState: DueState?
 
-    init(id: Int, text: String, done: Bool = false, doneAt: Int? = nil, source: String? = nil,
+    init(id: Int, text: String, done: Bool = false, doing: Bool = false, doneAt: Int? = nil, source: String? = nil,
          dueKey: String? = nil, dueState: DueState? = nil) {
         self.id = id
         self.text = text
         self.done = done
+        self.doing = doing
         self.doneAt = doneAt
         self.source = source
         self.dueKey = dueKey
@@ -92,7 +94,8 @@ struct Todo: Equatable, Identifiable {
 
     init?(_ obj: [String: Any]) {
         guard let id = obj["id"] as? Int, let text = obj["text"] as? String else { return nil }
-        self.init(id: id, text: text, done: (obj["done"] as? Bool) ?? false, doneAt: obj["done_at"] as? Int,
+        self.init(id: id, text: text, done: (obj["done"] as? Bool) ?? false, doing: (obj["doing"] as? Bool) ?? false,
+                  doneAt: obj["done_at"] as? Int,
                   source: obj["source"] as? String, dueKey: obj["due"] as? String,
                   dueState: (obj["due_state"] as? String).flatMap(DueState.init(rawValue:)))
     }
@@ -189,64 +192,91 @@ func claudeInstructions(cliPath: String) -> String {
     """)
 }
 
-// MARK: - Keyboard
+// MARK: - Board and keyboard
 
-/// One row the keyboard can select in the panel.
+/// One card the keyboard can select. To-do and In progress cards are both `.todo`.
 enum NavItem: Hashable {
     case todo(Int), done(Int), linear(String)
+}
 
-    var section: Int {
+/// The board's columns, left to right.
+enum BoardColumn: Int, CaseIterable {
+    case todo, doing, done, linear
+
+    var title: String {
         switch self {
-        case .todo: return 0
-        case .done: return 1
-        case .linear: return 2
+        case .todo: return tr("To do", "やること")
+        case .doing: return tr("In progress", "進行中")
+        case .done: return tr("Done", "終えたもの")
+        case .linear: return "Linear"
         }
     }
 }
 
-/// The rows in the order the panel shows them.
-func navItems(_ s: Snapshot, showDone: Bool, doneLimit: Int, linear: [String], showLinear: Bool) -> [NavItem] {
-    s.open.map { .todo($0.id) }
-        + (showDone ? s.recentlyDone(limit: doneLimit).map { .done($0.id) } : [])
-        + (showLinear ? linear.map { .linear($0) } : [])
+/// The cards of each column (always four; Linear is empty unless connected).
+func boardColumns(_ s: Snapshot, doneLimit: Int, linear: [String]) -> [[NavItem]] {
+    let open = s.open
+    return [
+        open.filter { !$0.doing }.map { .todo($0.id) },
+        open.filter(\.doing).map { .todo($0.id) },
+        s.recentlyDone(limit: doneLimit).map { .done($0.id) },
+        linear.map { .linear($0) },
+    ]
 }
 
-/// The row after moving `by` rows (clamped at both ends). With nothing selected, the first row.
-func moved(_ sel: NavItem?, in items: [NavItem], by: Int) -> NavItem? {
-    guard !items.isEmpty else { return nil }
-    guard let sel, let i = items.firstIndex(of: sel) else { return items.first }
-    return items[min(max(i + by, 0), items.count - 1)]
-}
-
-/// The first row of the next (`dir` 1) or previous (`dir` -1) section that has rows.
-func jumpedSection(_ sel: NavItem?, in items: [NavItem], dir: Int) -> NavItem? {
-    guard let sel, items.contains(sel) else { return items.first }
-    let sections = Array(Set(items.map(\.section))).sorted()
-    guard let i = sections.firstIndex(of: sel.section) else { return sel }
-    let j = i + dir
-    guard sections.indices.contains(j) else { return sel }
-    return items.first { $0.section == sections[j] }
-}
-
-/// After the selected row went away (finished, deleted), the row now at its old place.
-func reselected(_ sel: NavItem?, oldItems: [NavItem], newItems: [NavItem]) -> NavItem? {
+/// (column, row) of a card.
+func gridPosition(_ sel: NavItem?, in cols: [[NavItem]]) -> (Int, Int)? {
     guard let sel else { return nil }
-    if newItems.contains(sel) { return sel }
-    guard !newItems.isEmpty else { return nil }
-    let i = oldItems.firstIndex(of: sel) ?? 0
-    // prefer a row of the same section
-    let same = newItems.filter { $0.section == sel.section }
-    if !same.isEmpty {
-        let before = oldItems.prefix(i).filter { $0.section == sel.section }.count
-        return same[min(before, same.count - 1)]
+    for (c, col) in cols.enumerated() {
+        if let r = col.firstIndex(of: sel) { return (c, r) }
     }
-    return newItems[min(i, newItems.count - 1)]
+    return nil
 }
 
-/// What a key does in the list (when no text field is being typed in).
+/// j/k move inside a column (stopping at the ends); h/l go to the nearest column with cards,
+/// keeping the row when it can. With nothing selected, the first card on the board.
+func gridMoved(_ sel: NavItem?, in cols: [[NavItem]], dx: Int, dy: Int) -> NavItem? {
+    guard let (c, r) = gridPosition(sel, in: cols) else { return cols.first { !$0.isEmpty }?.first }
+    if dx == 0 {
+        return cols[c][min(max(r + dy, 0), cols[c].count - 1)]
+    }
+    var n = c + dx
+    while cols.indices.contains(n) {
+        if !cols[n].isEmpty { return cols[n][min(r, cols[n].count - 1)] }
+        n += dx
+    }
+    return sel
+}
+
+/// After the board changed: the same card if it is still there; else the card now at its old place in
+/// its column; else the first card of the nearest column that has any.
+func gridReselected(_ sel: NavItem?, old: [[NavItem]], new: [[NavItem]]) -> NavItem? {
+    guard let sel else { return nil }
+    if gridPosition(sel, in: new) != nil { return sel }
+    guard let (c, r) = gridPosition(sel, in: old) else { return new.first { !$0.isEmpty }?.first }
+    if new.indices.contains(c), !new[c].isEmpty { return new[c][min(r, new[c].count - 1)] }
+    for d in 1..<max(new.count, 1) {
+        for n in [c - d, c + d] where new.indices.contains(n) && !new[n].isEmpty { return new[n][0] }
+    }
+    return nil
+}
+
+/// What moving a card one column left (-1) or right (+1) does, as a CLI command.
+/// To do ⇄ In progress ⇄ Done. Linear cards do not move.
+func moveCardCommand(from column: BoardColumn, dir: Int, id: Int) -> [String]? {
+    switch (column, dir) {
+    case (.todo, 1): return ["start", String(id)]
+    case (.doing, -1): return ["stop", String(id)]
+    case (.doing, 1): return ["done", String(id)]
+    case (.done, -1): return ["start", String(id)]
+    default: return nil
+    }
+}
+
+/// What a key does on the board (when no text field is being typed in).
 enum ListKey: Equatable {
-    case down, up, prevSection, nextSection, first, last
-    case activate, dueDate, edit, top, delete, add, search, palette, refresh, toggleDone
+    case down, up, left, right, first, last, moveLeft, moveRight
+    case activate, dueDate, edit, top, delete, add, search, palette, refresh
 }
 
 /// Key codes that do not come as characters.
@@ -259,8 +289,8 @@ func listKey(chars: String, keyCode: UInt16) -> ListKey? {
     switch keyCode {
     case KeyCode.down: return .down
     case KeyCode.up: return .up
-    case KeyCode.left: return .prevSection
-    case KeyCode.right: return .nextSection
+    case KeyCode.left: return .left
+    case KeyCode.right: return .right
     case KeyCode.enter, KeyCode.space: return .activate
     case KeyCode.delete: return .delete
     default: break
@@ -268,8 +298,10 @@ func listKey(chars: String, keyCode: UInt16) -> ListKey? {
     switch chars {
     case "j": return .down
     case "k": return .up
-    case "h": return .prevSection
-    case "l": return .nextSection
+    case "h": return .left
+    case "l": return .right
+    case "H": return .moveLeft
+    case "L": return .moveRight
     case "g": return .first
     case "G": return .last
     case "x": return .activate
@@ -280,7 +312,6 @@ func listKey(chars: String, keyCode: UInt16) -> ListKey? {
     case "/": return .search
     case ":": return .palette
     case "r": return .refresh
-    case "v": return .toggleDone
     default: return nil
     }
 }
@@ -344,12 +375,11 @@ struct ModifierTap {
 
 /// Everything that would otherwise need the mouse.
 enum Command: CaseIterable, Equatable {
-    case add, toggleDone, refresh, linear, copyInstructions, revealFile, accessibility, toggleMenuBar, toggleLogin, quit
+    case add, refresh, linear, copyInstructions, revealFile, accessibility, toggleMenuBar, toggleLogin, quit
 
     var title: String {
         switch self {
         case .add: return tr("Add a to-do", "ToDo を足す")
-        case .toggleDone: return tr("Show or hide done", "終えたものを出す・しまう")
         case .refresh: return tr("Refresh", "更新")
         case .linear: return tr("Linear settings (API key, current cycle)", "Linear の設定（API キー・今のサイクル）")
         case .copyInstructions: return tr("Copy instructions for Claude Code", "Claude Code 向けの指示をコピー")
@@ -364,7 +394,6 @@ enum Command: CaseIterable, Equatable {
     var key: String? {
         switch self {
         case .add: return "a"
-        case .toggleDone: return "v"
         case .refresh: return "r"
         default: return nil
         }

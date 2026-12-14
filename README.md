@@ -7,7 +7,7 @@ A keyboard-first to-do list for macOS that you and Claude Code can both add to.
 Tap **Command+Shift** (on their own) or press **⌃⇧T** anywhere: a window opens in the middle of the screen, like Raycast. Everything works from the keyboard, and Esc puts it away.
 
 - Type at the top to filter; Enter adds what you typed. `@tomorrow 9:00` at the end sets a deadline (`12/20 15:00`, `fri`, `+3d`, `明日 15時` also work).
-- `j` `k` move, `x` finishes, `d` sets a deadline, `e` edits, `t` moves to the top, `⌫⌫` deletes.
+- A board like Linear: To do · In progress · Done · Linear. `h` `j` `k` `l` move between cards, `H` `L` move a card to the next column, `x` finishes, `d` sets a deadline, `e` edits, `t` moves to the top, `⌫⌫` deletes.
 - `⌘K` (or `:`) opens the command palette for everything else: Linear, settings, quitting.
 - Overdue to-dos are marked; you get a notification when a deadline comes (9:00 for a deadline without a time).
 - Your Linear issues are listed too (optional, read-only).
@@ -51,15 +51,15 @@ Tap Command+Shift or press **⌃⇧T** anywhere to open the window. It starts in
 | `j` / `k` (or ↓ / ↑) | Move down / up |
 | `⌘K` or `:` | Command palette (j / k, Enter or a number; Esc goes back) |
 | `/` | Search (the input at the top) |
-| `h` / `l` (or ← / →) | Jump to the previous / next section (to-dos, done, Linear) |
-| `g` / `G` | First / last row |
+| `h` / `l` (or ← / →) | Previous / next column (To do · In progress · Done · Linear) |
+| `H` / `L` | Move the card to the previous / next column (To do ⇄ In progress ⇄ Done) |
+| `g` / `G` | First / last card in the column |
 | `x`, Enter or Space | Finish the to-do (bring back a done one, open a Linear issue) |
 | `d` | Set the deadline (type it, Enter; Esc cancels) |
 | `e` | Edit the text |
 | `t` | Move to the top |
 | `⌫` twice | Delete |
 | `a` | Add a to-do |
-| `v` | Show or hide the done ones |
 | `r` | Refresh |
 | Tab | Input ↔ list |
 | Esc | Leave a field; in the list, close the panel |

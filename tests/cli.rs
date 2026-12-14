@@ -118,4 +118,9 @@ fn deadlines() {
     assert!(!e.run(&["due", "2", "someday"]).status.success());
     assert_eq!(e.out(&["edit", "2", "--", "-renamed"]), "edited #2");
     assert!(e.out(&["list"]).contains("#2 -renamed"));
+    assert_eq!(e.out(&["start", "2"]), "started #2");
+    assert!(e.out(&["list"]).contains("[~] #2 -renamed"));
+    let json: serde_json::Value = serde_json::from_str(&e.out(&["json"])).unwrap();
+    assert_eq!(json["todos"][1]["doing"], true);
+    assert_eq!(e.out(&["stop", "2"]), "back to to-do: #2");
 }

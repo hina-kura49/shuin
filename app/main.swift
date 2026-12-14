@@ -287,7 +287,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             let svc = SMAppService.mainApp
             if svc.status == .enabled { try? svc.unregister() } else { try? svc.register() }
         case .quit: NSApp.terminate(nil)
-        case .add, .toggleDone, .refresh: break  // handled by the model
+        case .add, .refresh: break  // handled by the model
         }
     }
 

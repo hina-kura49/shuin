@@ -70,25 +70,30 @@ check(!Linear.query(activeCycleOnly: false).contains("cycle"), "no cycle filter"
 
 check(claudeInstructions(cliPath: "/x/todobar").contains("/x/todobar add --from claude"), "instructions use the path")
 
-// keyboard
-let items: [NavItem] = [.todo(1), .todo(2), .done(9), .linear("DEV-1"), .linear("DEV-2")]
-check(moved(nil, in: items, by: 1) == .todo(1), "nothing selected → first")
-check(moved(.todo(1), in: items, by: 1) == .todo(2), "j")
-check(moved(.todo(1), in: items, by: -1) == .todo(1), "k at the top stays")
-check(moved(.linear("DEV-2"), in: items, by: 1) == .linear("DEV-2"), "j at the bottom stays")
-check(jumpedSection(.todo(2), in: items, dir: 1) == .done(9), "l → next section")
-check(jumpedSection(.done(9), in: items, dir: 1) == .linear("DEV-1"), "l → Linear")
-check(jumpedSection(.linear("DEV-2"), in: items, dir: -1) == .done(9), "h → previous section")
-check(jumpedSection(.todo(1), in: items, dir: -1) == .todo(1), "h at the first section stays")
-check(reselected(.todo(2), oldItems: items, newItems: [.todo(1), .done(2), .done(9)]) == .todo(1),
-      "finished last to-do → the one above")
-check(reselected(.todo(1), oldItems: items, newItems: [.todo(2), .done(1)]) == .todo(2), "finished first → next")
-check(reselected(.todo(1), oldItems: [.todo(1)], newItems: [.done(1)]) == .done(1), "no to-dos left → other section")
-check(navItems(snap, showDone: false, doneLimit: 5, linear: ["A"], showLinear: true) == [.todo(2), .todo(3), .linear("A")],
-      "rows in order, done hidden")
-check(listKey(chars: "j", keyCode: 38) == .down && listKey(chars: "", keyCode: KeyCode.up) == .up, "j and ↑")
-check(listKey(chars: "x", keyCode: 7) == .activate && listKey(chars: "\r", keyCode: KeyCode.enter) == .activate, "x and Enter")
-check(listKey(chars: "q", keyCode: 12) == nil, "unknown key")
+// board
+let cols: [[NavItem]] = [[.todo(1), .todo(2), .todo(3)], [], [.done(9)], [.linear("A"), .linear("B")]]
+check(gridMoved(nil, in: cols, dx: 0, dy: 1) == .todo(1), "nothing selected → first card")
+check(gridMoved(.todo(1), in: cols, dx: 0, dy: 1) == .todo(2), "j")
+check(gridMoved(.todo(1), in: cols, dx: 0, dy: -1) == .todo(1), "k at the top stays")
+check(gridMoved(.todo(3), in: cols, dx: 0, dy: 1) == .todo(3), "j at the bottom stays")
+check(gridMoved(.todo(3), in: cols, dx: 1, dy: 0) == .done(9), "l skips the empty column, row clamped")
+check(gridMoved(.done(9), in: cols, dx: 1, dy: 0) == .linear("A"), "l → Linear")
+check(gridMoved(.linear("B"), in: cols, dx: -1, dy: 0) == .done(9), "h")
+check(gridMoved(.todo(2), in: cols, dx: -1, dy: 0) == .todo(2), "h at the left edge stays")
+check(gridMoved(.linear("B"), in: cols, dx: 1, dy: 0) == .linear("B"), "l at the right edge stays")
+let after: [[NavItem]] = [[.todo(1), .todo(3)], [.todo(2)], [.done(9)], []]
+check(gridReselected(.todo(2), old: cols, new: after) == .todo(2), "the card moved column: keep it")
+check(gridReselected(.todo(3), old: cols, new: [[.todo(1)], [], [.done(3)], []]) == .todo(1), "gone → same column")
+check(gridReselected(.linear("A"), old: cols, new: [[.todo(1)], [], [.done(9)], []]) == .done(9), "column empty → nearest")
+let snapB = Snapshot(bar: "", todos: [Todo(id: 1, text: "a"), Todo(id: 2, text: "b", doing: true), Todo(id: 3, text: "c", done: true, doneAt: 5)])
+check(boardColumns(snapB, doneLimit: 5, linear: ["L"]) == [[.todo(1)], [.todo(2)], [.done(3)], [.linear("L")]], "columns")
+check(moveCardCommand(from: .todo, dir: 1, id: 4) == ["start", "4"], "L on To do starts")
+check(moveCardCommand(from: .doing, dir: 1, id: 4) == ["done", "4"], "L on In progress finishes")
+check(moveCardCommand(from: .done, dir: -1, id: 4) == ["start", "4"], "H on Done reopens as In progress")
+check(moveCardCommand(from: .todo, dir: -1, id: 4) == nil && moveCardCommand(from: .linear, dir: -1, id: 4) == nil, "no move")
+check(listKey(chars: "j", keyCode: 38) == .down && listKey(chars: "l", keyCode: 37) == .right, "j and l")
+check(listKey(chars: "L", keyCode: 37) == .moveRight && listKey(chars: "H", keyCode: 4) == .moveLeft, "H and L move cards")
+check(listKey(chars: "x", keyCode: 7) == .activate && listKey(chars: "q", keyCode: 12) == nil, "x, unknown")
 check(Focus.add.tabbed(back: false) == .list && Focus.list.tabbed(back: false) == .add, "Tab switches")
 check(Focus.editDue(3).tabbed(back: false) == .add, "Tab from an edit")
 check(splitDue("Buy milk @tomorrow 9:00") == ("Buy milk", "tomorrow 9:00"), "split deadline")

@@ -11,6 +11,8 @@ Usage:
   todobar list [--all] [--json]                show open to-dos (--all: finished ones too)
   todobar done ID...                           mark as done
   todobar undo ID...                           mark as not done
+  todobar start ID...                          move to In progress
+  todobar stop ID...                           move back to To do
   todobar edit ID TEXT...                      change the text
   todobar due ID WHEN                          set the deadline (WHEN: none to remove it)
   todobar top ID                               move to the top (the next one)
@@ -121,7 +123,13 @@ fn run(args: &[String]) -> Result<String, String> {
                 .map(|t| {
                     format!(
                         "{} #{} {}{}",
-                        if t.done { "[x]" } else { "[ ]" },
+                        if t.done {
+                            "[x]"
+                        } else if t.doing {
+                            "[~]"
+                        } else {
+                            "[ ]"
+                        },
                         t.id,
                         t.text,
                         due_suffix(t.due)
@@ -139,6 +147,18 @@ fn run(args: &[String]) -> Result<String, String> {
             Ok(format!(
                 "{} {}",
                 if done { "done" } else { "reopened" },
+                join_ids(&ids)
+            ))
+        }
+        "start" | "stop" => {
+            let ids = ids(rest)?;
+            let doing = cmd == "start";
+            store
+                .update(|l| ids.iter().try_for_each(|&id| l.set_doing(id, doing)))
+                .map_err(s)?;
+            Ok(format!(
+                "{} {}",
+                if doing { "started" } else { "back to to-do:" },
                 join_ids(&ids)
             ))
         }

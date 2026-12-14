@@ -1,14 +1,14 @@
-// The launcher window (⌃⇧T), in the style of Raycast: an input at the top, the list below, and
-// a bar of keys at the bottom. Everything works from the keyboard: j/k move, h/l jump between
-// sections, x or Enter finishes, d sets the deadline, e edits, t moves to the top, ⌫ twice deletes,
-// a or / types in the input (it filters, Enter adds, "@tomorrow 9:00" sets a deadline),
-// Tab switches input ↔ list, ⌘K or : opens the command palette (everything else), Esc closes.
+// The launcher window: an input at the top, a board below (To do · In progress · Done · Linear),
+// and a bar of keys at the bottom. Everything works from the keyboard: h/j/k/l move between cards,
+// H/L move the card to the next column, x or Enter finishes, d sets the deadline, e edits, t moves to
+// the top, ⌫ twice deletes, a or / types in the input (it filters, Enter adds, "@tomorrow 9:00" sets a
+// deadline), Tab switches input ↔ board, ⌘K or : opens the command palette, Esc closes.
 import AppKit
 import SwiftUI
 
-let doneShownLimit = 20
+let doneShownLimit = 30
 
-/// The state the panel shows. All changes to the list go through the CLI.
+/// The state the window shows. All changes to the list go through the CLI.
 final class AppModel: ObservableObject {
     @Published var snapshot = Snapshot(bar: "☐", todos: [])
     @Published var failed = false
@@ -22,13 +22,13 @@ final class AppModel: ObservableObject {
     // keyboard
     @Published var selection: NavItem?
     @Published var focus: Focus = .list
-    @Published var showDone = false
-    @Published var showLinear = true
-    @Published var draft = ""          // the text of the row being edited (text or deadline)
-    @Published var newText = ""         // the input at the top: filters the list, Enter adds
+    @Published var draft = ""          // the text of the card being edited (text or deadline)
+    @Published var newText = ""         // the input at the top: filters the board, Enter adds
     @Published var pendingDelete: Int?  // ⌫ once marks, ⌫ again deletes
-    @Published var paletteOpen = false  // ⌘K or ":" — every action, by keyboard
+    @Published var paletteOpen = false  // ⌘K or ":" — every other action, by keyboard
     @Published var paletteIndex = 0
+    /// After moving a card, keep it selected in its new column once the list comes back.
+    private var follow: NavItem?
     var runCommand: (Command) -> Void = { _ in }
 
     var linearFetchedAt: Date?
@@ -38,7 +38,7 @@ final class AppModel: ObservableObject {
 
     init(cliPath: String) { self.cliPath = cliPath }
 
-    /// The rows that match what is typed in the input.
+    /// The cards that match what is typed in the input.
     var visible: Snapshot {
         var s = snapshot
         s.todos = s.todos.filter { matchesQuery($0.text, newText) }
@@ -49,10 +49,11 @@ final class AppModel: ObservableObject {
         linear.filter { matchesQuery($0.identifier + " " + $0.title, newText) }
     }
 
-    var items: [NavItem] {
-        navItems(visible, showDone: showDone || !newText.isEmpty, doneLimit: doneShownLimit,
-                 linear: visibleLinear.map(\.identifier), showLinear: hasLinearKey && showLinear)
+    var columns: [[NavItem]] {
+        boardColumns(visible, doneLimit: doneShownLimit, linear: hasLinearKey ? visibleLinear.map(\.identifier) : [])
     }
+
+    func todo(_ id: Int) -> Todo? { snapshot.todos.first { $0.id == id } }
 
     func refresh() {
         DispatchQueue.global(qos: .utility).async { [cliPath] in
@@ -70,9 +71,14 @@ final class AppModel: ObservableObject {
     }
 
     private func setSnapshot(_ snap: Snapshot) {
-        let old = items
+        let old = columns
         snapshot = snap
-        selection = reselected(selection, oldItems: old, newItems: items)
+        if let f = follow, gridPosition(f, in: columns) != nil {
+            selection = f
+            follow = nil
+        } else {
+            selection = gridReselected(selection, old: old, new: columns)
+        }
     }
 
     /// Run a change, show its error (for example a deadline the CLI could not read), then refresh.
@@ -109,12 +115,12 @@ final class AppModel: ObservableObject {
             DispatchQueue.main.async {
                 self.linearLoading = false
                 self.linearFetchedAt = Date()
-                let old = self.items
+                let old = self.columns
                 switch result {
                 case .success(let issues): self.linear = issues; self.linearError = nil
                 case .failure(let e): self.linearError = e
                 }
-                self.selection = reselected(self.selection, oldItems: old, newItems: self.items)
+                self.selection = gridReselected(self.selection, old: old, new: self.columns)
                 self.onChange()
             }
         }
@@ -122,28 +128,40 @@ final class AppModel: ObservableObject {
 
     // MARK: actions shared by keys and clicks
 
-    /// Called each time the panel opens: start in the list, on the first row.
+    /// Called each time the window opens: start on the board, on a card.
     func opened() {
         focus = .list
         paletteOpen = false
         pendingDelete = nil
         lastError = nil
-        if selection == nil || !items.contains(selection!) { selection = items.first }
+        if gridPosition(selection, in: columns) == nil { selection = gridMoved(nil, in: columns, dx: 0, dy: 0) }
     }
 
-    func finish(_ id: Int) { change(["done", String(id)]) }
-    func reopen(_ id: Int) { change(["undo", String(id)]) }
+    func finish(_ id: Int) { follow = .done(id); change(["done", String(id)]) }
     func top(_ id: Int) { change(["top", String(id)]) }
+
+    /// H / L: move the selected card one column.
+    func moveCard(dir: Int) {
+        guard let (c, _) = gridPosition(selection, in: columns), let col = BoardColumn(rawValue: c) else { return }
+        let id: Int
+        switch selection {
+        case .todo(let i), .done(let i): id = i
+        default: return
+        }
+        guard let args = moveCardCommand(from: col, dir: dir, id: id) else { return }
+        follow = args[0] == "done" ? .done(id) : .todo(id)
+        change(args)
+    }
 
     func startDue(_ id: Int) {
         selection = .todo(id)
-        draft = snapshot.todos.first { $0.id == id }?.dueKey?.replacingOccurrences(of: "T", with: " ") ?? ""
+        draft = todo(id)?.dueKey?.replacingOccurrences(of: "T", with: " ") ?? ""
         focus = .editDue(id)
     }
 
     func startEdit(_ id: Int) {
         selection = .todo(id)
-        draft = snapshot.todos.first { $0.id == id }?.text ?? ""
+        draft = todo(id)?.text ?? ""
         focus = .editText(id)
     }
 
@@ -169,11 +187,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Typing filters the list; keep a matching row selected.
+    /// Typing filters the board; keep a matching card selected.
     func queryChanged() {
-        let items = self.items
-        if let sel = selection, items.contains(sel) { return }
-        selection = items.first
+        if gridPosition(selection, in: columns) == nil { selection = gridMoved(nil, in: columns, dx: 0, dy: 0) }
     }
 
     func open(_ identifier: String) {
@@ -193,7 +209,6 @@ final class AppModel: ObservableObject {
         paletteOpen = false
         switch c {
         case .add: focus = .add
-        case .toggleDone: showDone.toggle()
         case .refresh: refresh(); refreshLinear(force: true)
         default: runCommand(c)
         }
@@ -219,7 +234,9 @@ final class AppModel: ObservableObject {
 
     // MARK: keys
 
-    /// Handle a key typed while the panel is open. Returns false to let a text field have it.
+    /// Handle a key typed while the window is open. Returns false to let a text field have it.
+    /// Whether a text field is in use is decided by `focus` (the model), not by AppKit's first
+    /// responder, so h/j/k/l never end up typed into the input by accident.
     func handleKey(_ e: NSEvent, typing: Bool) -> Bool {
         let mods = e.modifierFlags.intersection([.command, .control, .option])
         if paletteOpen { return paletteKey(e) }
@@ -229,9 +246,7 @@ final class AppModel: ObservableObject {
         if e.keyCode == KeyCode.escape {
             if focus == .add && !newText.isEmpty {
                 newText = ""
-            } else if focus != .list || typing {
-                focus = .list
-                NSApp.keyWindow?.makeFirstResponder(nil)
+            } else if focus != .list {
                 focus = .list
             } else if pendingDelete != nil {
                 pendingDelete = nil
@@ -247,41 +262,37 @@ final class AppModel: ObservableObject {
         if focus == .add {
             let ctrl = mods == [.control]
             if e.keyCode == KeyCode.down || (ctrl && e.charactersIgnoringModifiers == "j") {
-                selection = moved(selection, in: items, by: 1); return true
+                selection = gridMoved(selection, in: columns, dx: 0, dy: 1); return true
             }
             if e.keyCode == KeyCode.up || (ctrl && e.charactersIgnoringModifiers == "k") {
-                selection = moved(selection, in: items, by: -1); return true
+                selection = gridMoved(selection, in: columns, dx: 0, dy: -1); return true
             }
         }
-        // Enter, typing and ⌘-shortcuts belong to the text field (Enter submits there)
-        guard focus == .list, !typing, mods.isEmpty else { return false }
+        // In a text field: typing, Enter (submits there) and ⌘-shortcuts belong to it
+        if focus != .list { return false }
+        guard mods.isEmpty else { return false }
+        if typing { NSApp.keyWindow?.makeFirstResponder(nil) }  // a stray focused field must not eat h/j/k/l
         guard let key = listKey(chars: e.characters ?? "", keyCode: e.keyCode) else { return true }
         if key != .delete { pendingDelete = nil }
-        let items = self.items
+        let cols = columns
         switch key {
-        case .down: selection = moved(selection, in: items, by: 1)
-        case .up: selection = moved(selection, in: items, by: -1)
-        case .nextSection: selection = jumpedSection(selection, in: items, dir: 1)
-        case .prevSection: selection = jumpedSection(selection, in: items, dir: -1)
-        case .first: selection = items.first
-        case .last: selection = items.last
-        case .add: focus = .add
-        case .search: focus = .add
+        case .down: selection = gridMoved(selection, in: cols, dx: 0, dy: 1)
+        case .up: selection = gridMoved(selection, in: cols, dx: 0, dy: -1)
+        case .left: selection = gridMoved(selection, in: cols, dx: -1, dy: 0)
+        case .right: selection = gridMoved(selection, in: cols, dx: 1, dy: 0)
+        case .first: selection = gridMoved(selection, in: cols, dx: 0, dy: -10_000)
+        case .last: selection = gridMoved(selection, in: cols, dx: 0, dy: 10_000)
+        case .moveLeft: moveCard(dir: -1)
+        case .moveRight: moveCard(dir: 1)
+        case .add, .search: focus = .add
         case .palette: openPalette()
         case .refresh: refresh(); refreshLinear(force: true)
-        case .toggleDone:
-            showDone.toggle()
-            if showDone, let first = items.first(where: { $0.section == 1 }) ?? self.items.first(where: { $0.section == 1 }) {
-                selection = first
-            } else if case .done = selection {
-                selection = self.items.first
-            }
         case .activate:
             switch selection {
             case .todo(let id): finish(id)
-            case .done(let id): reopen(id)
+            case .done(let id): follow = .todo(id); change(["undo", String(id)])
             case .linear(let ident): open(ident)
-            case nil: selection = items.first
+            case nil: selection = gridMoved(nil, in: cols, dx: 0, dy: 0)
             }
         case .dueDate: if case .todo(let id) = selection { startDue(id) }
         case .edit: if case .todo(let id) = selection { startEdit(id) }
@@ -303,25 +314,27 @@ final class AppModel: ObservableObject {
     }
 }
 
-
 // MARK: - Look
 // Monochrome restraint in the manner of Linear: one quiet surface (blue-tinted near-black in dark mode),
-// hairlines, greys, and one accent (#5E6AD2) only where something needs you: overdue, the selected row,
+// hairlines, greys, and one accent (#5E6AD2) only where something needs you: overdue, the selected card,
 // done, a deadline being typed.
 
 enum Look {
-    static let width: CGFloat = 880    // a little larger than Raycast (750 × 475)
-    static let height: CGFloat = 560
+    static let width: CGFloat = 1040   // a board needs room: four columns
+    static let height: CGFloat = 620
     static let radius: CGFloat = 12
-    static let rowRadius: CGFloat = 6
+    static let cardRadius: CGFloat = 8
     static let accent = Color(red: 0x5E / 255, green: 0x6A / 255, blue: 0xD2 / 255)
     static let surface = Color(nsColor: NSColor(name: nil) { a in
         a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(srgbRed: 0x16 / 255, green: 0x17 / 255, blue: 0x1C / 255, alpha: 1)
-            : NSColor(srgbRed: 0xFC / 255, green: 0xFC / 255, blue: 0xFD / 255, alpha: 1)
+            : NSColor(srgbRed: 0xF7 / 255, green: 0xF7 / 255, blue: 0xF8 / 255, alpha: 1)
     })
-    static let selected = Color.primary.opacity(0.07)
-    static let hover = Color.primary.opacity(0.035)
+    static let card = Color(nsColor: NSColor(name: nil) { a in
+        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0x1F / 255, green: 0x20 / 255, blue: 0x26 / 255, alpha: 1)
+            : NSColor.white
+    })
     static let hairline = Color.primary.opacity(0.08)
     static let faint = Color.secondary.opacity(0.75)
 }
@@ -338,18 +351,7 @@ struct PanelView: View {
             if model.paletteOpen {
                 palette.frame(maxHeight: .infinity, alignment: .top)
             } else {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        content
-                    }
-                    .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 10)
-                }
-                .onChange(of: model.selection) { sel in
-                    if let sel { proxy.scrollTo(sel) }
-                }
-            }
-            .frame(maxHeight: .infinity)
+                board
             }
             Rectangle().fill(Look.hairline).frame(height: 1)
             footer
@@ -374,10 +376,12 @@ struct PanelView: View {
 
     private var input: some View {
         HStack(spacing: 10) {
-            TextField(tr("Add or search…", "書く・探す…"), text: $model.newText)
+            // Only takes keys after a or / (or a click), so h/j/k/l always move on the board
+            TextField(tr("Add or search…  (a)", "書く・探す…（a）"), text: $model.newText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 17))
                 .focused($field, equals: .add)
+                .disabled(model.focus != .add)
                 .onSubmit(model.add)
             if let due = splitDue(model.newText).due {
                 Text(due).font(.system(size: 12, weight: .medium)).foregroundColor(Look.accent)
@@ -387,12 +391,115 @@ struct PanelView: View {
         }
         .padding(.horizontal, 20)
         .frame(height: 54)
+        .contentShape(Rectangle())
+        .onTapGesture { model.focus = .add }
+    }
+
+    // MARK: board
+
+    private var board: some View {
+        let cols = model.columns
+        let shown: [BoardColumn] = model.hasLinearKey ? BoardColumn.allCases : [.todo, .doing, .done]
+        return VStack(alignment: .leading, spacing: 0) {
+            if model.failed {
+                note(tr("Could not read the list: ", "一覧を読めませんでした: ") + model.cliPath, color: .red)
+            }
+            if let e = model.lastError { note(e, color: .red) }
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(shown, id: \.self) { c in
+                    column(c, cols[c.rawValue])
+                }
+            }
+            .padding(.horizontal, 14).padding(.top, 12)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private func column(_ c: BoardColumn, _ items: [NavItem]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                statusIcon(c)
+                Text(c.title).font(.system(size: 12.5, weight: .medium))
+                Text("\(items.count)").font(.system(size: 12)).foregroundColor(Look.faint)
+                Spacer()
+                if c == .linear && model.linearLoading { ProgressView().controlSize(.mini) }
+            }
+            .padding(.horizontal, 4).padding(.bottom, 10)
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: false) {
+                    LazyVStack(spacing: 8) {
+                        if c == .linear, let e = model.linearError { note(e.message) }
+                        if items.isEmpty { emptyNote(c) }
+                        ForEach(items, id: \.self) { item in card(item).id(item) }
+                    }
+                    .padding(.bottom, 12)
+                }
+                .onChange(of: model.selection) { sel in
+                    if let sel, items.contains(sel) { proxy.scrollTo(sel) }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    @ViewBuilder private func card(_ item: NavItem) -> some View {
+        switch item {
+        case .todo(let id), .done(let id):
+            if let t = model.todo(id) { TodoCard(todo: t, model: model, field: $field) }
+        case .linear(let ident):
+            if let issue = model.linear.first(where: { $0.identifier == ident }) {
+                LinearCard(issue: issue, selected: model.selection == item) {
+                    model.selection = item
+                    model.open(ident)
+                }
+            }
+        }
+    }
+
+    /// Linear-like status marks, drawn in greys; only "done" takes the accent.
+    @ViewBuilder private func statusIcon(_ c: BoardColumn) -> some View {
+        switch c {
+        case .todo: Circle().strokeBorder(Look.faint, lineWidth: 1.4).frame(width: 13, height: 13)
+        case .doing:
+            ZStack {
+                Circle().strokeBorder(Color.primary.opacity(0.7), lineWidth: 1.4)
+                HalfCircle().fill(Color.primary.opacity(0.7)).padding(3)
+            }
+            .frame(width: 13, height: 13)
+        case .done:
+            ZStack {
+                Circle().fill(Look.accent)
+                Image(systemName: "checkmark").font(.system(size: 7, weight: .bold)).foregroundColor(.white)
+            }
+            .frame(width: 13, height: 13)
+        case .linear: Image(systemName: "square.stack").font(.system(size: 11)).foregroundColor(Look.faint)
+        }
+    }
+
+    private func emptyNote(_ c: BoardColumn) -> some View {
+        let s: String
+        switch c {
+        case .todo: s = model.newText.isEmpty ? tr("Nothing to do.", "やることはありません。")
+                                              : tr("↵ adds “\(splitDue(model.newText).text)”", "↵ で「\(splitDue(model.newText).text)」を足す")
+        case .doing: s = tr("L moves a card here.", "L でここへ移せます。")
+        case .done: s = tr("Nothing yet.", "まだありません。")
+        case .linear: s = tr("No open issues.", "担当の課題はありません。")
+        }
+        return Text(s).font(.system(size: 12)).foregroundColor(Look.faint)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .overlay(RoundedRectangle(cornerRadius: Look.cardRadius).strokeBorder(Look.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+    }
+
+    private func note(_ s: String, color: Color = Look.faint) -> some View {
+        Text(s).font(.system(size: 12.5)).foregroundColor(color)
+            .padding(.horizontal, 6).padding(.vertical, 6)
     }
 
     // MARK: palette
 
     private var palette: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(tr("Commands", "コマンド")).font(.system(size: 10.5, weight: .semibold)).foregroundColor(Look.faint)
                 .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 6)
             ForEach(Array(Command.allCases.enumerated()), id: \.offset) { i, c in
@@ -402,76 +509,17 @@ struct PanelView: View {
                     Spacer()
                     if let k = c.key { keycap(k) }
                 }
+                .padding(.horizontal, 10)
                 .frame(height: 36)
-                .modifier(RowBackground(selected: i == model.paletteIndex, hover: false))
+                .background(RoundedRectangle(cornerRadius: 6).fill(i == model.paletteIndex ? Color.primary.opacity(0.07) : .clear))
+                .overlay(alignment: .leading) {
+                    if i == model.paletteIndex { Capsule().fill(Look.accent).frame(width: 2.5).padding(.vertical, 9) }
+                }
+                .contentShape(Rectangle())
                 .padding(.horizontal, 10)
                 .onTapGesture { model.run(c) }
             }
         }
-    }
-
-    // MARK: list
-
-    @ViewBuilder private var content: some View {
-        let s = model.visible
-        if model.failed {
-            note(tr("Could not read the list: ", "一覧を読めませんでした: ") + model.cliPath, color: .red)
-        }
-        if let e = model.lastError { note(e, color: .red) }
-
-        sectionTitle(tr("To do", "ToDo"))
-        if s.open.isEmpty {
-            note(model.newText.isEmpty ? tr("Nothing to do.", "やることはありません。")
-                                       : tr("↵ to add “\(splitDue(model.newText).text)”", "↵ で「\(splitDue(model.newText).text)」を足す"))
-        }
-        ForEach(s.open) { t in
-            TodoRow(todo: t, model: model, field: $field).id(NavItem.todo(t.id))
-        }
-
-        let done = s.recentlyDone(limit: doneShownLimit)
-        if !done.isEmpty {
-            let open = model.showDone || !model.newText.isEmpty
-            sectionTitle(tr("Done", "終えたもの"), count: done.count, collapsed: !open) { model.showDone.toggle() }
-            if open {
-                ForEach(done) { t in DoneRow(todo: t, model: model).id(NavItem.done(t.id)) }
-            }
-        }
-
-        if model.hasLinearKey {
-            let issues = model.visibleLinear
-            sectionTitle("Linear", count: issues.count, collapsed: !model.showLinear) { model.showLinear.toggle() }
-            if model.showLinear {
-                if let e = model.linearError { note(e.message) }
-                ForEach(issues) { issue in
-                    LinearRow(issue: issue, selected: model.selection == .linear(issue.identifier)) {
-                        model.selection = .linear(issue.identifier)
-                        model.open(issue.identifier)
-                    }
-                    .id(NavItem.linear(issue.identifier))
-                }
-                if issues.isEmpty && model.linearError == nil && !model.linearLoading {
-                    note(tr("No open issues assigned to you.", "担当の課題はありません。"))
-                }
-            }
-        }
-    }
-
-    private func sectionTitle(_ title: String, count: Int? = nil, collapsed: Bool? = nil,
-                              toggle: (() -> Void)? = nil) -> some View {
-        HStack(spacing: 6) {
-            Text(lang == .en ? title.uppercased() : title).font(.system(size: 10.5, weight: .semibold)).tracking(0.6)
-            if let count, collapsed == true { Text("\(count)").font(.system(size: 10.5)) }
-            Spacer()
-        }
-        .foregroundColor(Look.faint)
-        .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 6)
-        .contentShape(Rectangle())
-        .onTapGesture { toggle?() }
-    }
-
-    private func note(_ s: String, color: Color = Look.faint) -> some View {
-        Text(s).font(.system(size: 13)).foregroundColor(color)
-            .padding(.horizontal, 10).padding(.vertical, 8)
     }
 
     // MARK: footer
@@ -486,7 +534,6 @@ struct PanelView: View {
                     Text(h.1).foregroundColor(Look.faint)
                 }
             }
-            settingsMenu
         }
         .font(.system(size: 11.5))
         .padding(.horizontal, 16)
@@ -507,56 +554,28 @@ struct PanelView: View {
     /// Only the few keys that matter for where you are.
     private var hints: [(String, String)] {
         if model.paletteOpen { return [("↵", tr("Run", "実行")), ("esc", tr("Back", "戻る"))] }
-        if model.focus == .add { return [("↵", tr("Add", "足す")), ("⇥", tr("List", "一覧"))] }
+        if model.focus == .add { return [("↵", tr("Add", "足す")), ("⇥", tr("Board", "ボードへ")), ("esc", tr("Leave", "抜ける"))] }
         switch model.selection {
-        case .todo: return [("x", tr("Done", "完了")), ("d", tr("Due", "期限")), ("a", tr("Add", "足す")), ("⌘K", tr("Commands", "コマンド"))]
-        case .done: return [("x", tr("Undo", "戻す")), ("a", tr("Add", "足す"))]
-        case .linear: return [("↵", tr("Open", "開く")), ("a", tr("Add", "足す"))]
+        case .todo: return [("hjkl", tr("Move", "移動")), ("H L", tr("Move card", "列を移す")), ("x", tr("Done", "完了")),
+                            ("d", tr("Due", "期限")), ("a", tr("Add", "足す")), ("⌘K", tr("Commands", "コマンド"))]
+        case .done: return [("hjkl", tr("Move", "移動")), ("x", tr("Undo", "戻す")), ("⌘K", tr("Commands", "コマンド"))]
+        case .linear: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("⌘K", tr("Commands", "コマンド"))]
         case nil: return [("a", tr("Add", "足す")), ("⌘K", tr("Commands", "コマンド"))]
         }
-    }
-
-    private var settingsMenu: some View {
-        Menu {
-            Toggle(tr("Show in Menu Bar", "メニューバーにも出す"), isOn: Binding(get: actions.menuBarShown, set: { _ in actions.toggleMenuBar() }))
-            if actions.menuBarShown() {
-                Section(tr("Menu bar shows", "メニューバーに出すもの")) {
-                    optionToggle(tr("Overdue count (!)", "期限切れの数（!）"), \.showOverdue)
-                    optionToggle(tr("Due today count (⏰)", "今日が期限の数（⏰）"), \.showToday)
-                    optionToggle(tr("Next to-do", "次の 1 件"), \.showNext)
-                    optionToggle(tr("Linear issue count (L)", "Linear の課題の数（L）"), \.showLinear)
-                }
-            }
-            Divider()
-            Button(model.hasLinearKey ? tr("Linear Settings…", "Linear の設定…") : tr("Connect Linear…", "Linear をつなぐ…"),
-                   action: actions.linearSettings)
-            Button(tr("Copy Instructions for Claude Code", "Claude Code 向けの指示をコピー"), action: actions.copyInstructions)
-            Button(tr("Show List File in Finder", "一覧のファイルを Finder で見る"), action: actions.revealFile)
-            Toggle(tr("Launch at Login", "ログイン時に起動"), isOn: Binding(get: actions.loginEnabled, set: { _ in actions.toggleLogin() }))
-            Section(tr("Keys", "キー")) {
-                Text(tr("j k move · h l section · x done · d due · e edit · t top · ⌫⌫ delete · / search · v done list · esc close",
-                        "j k 移動・h l 区切り・x 完了・d 期限・e 書き直す・t 一番上・⌫⌫ 消す・/ 探す・v 終えたもの・esc 閉じる"))
-            }
-            Divider()
-            Button(tr("Quit TodoBar", "TodoBar を終了"), action: { NSApp.terminate(nil) })
-        } label: {
-            Image(systemName: "ellipsis").foregroundColor(Look.faint)
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-    }
-
-    private func optionToggle(_ title: String, _ path: WritableKeyPath<BarOptions, Bool>) -> some View {
-        Toggle(title, isOn: Binding(get: { model.options[keyPath: path] }, set: {
-            var o = model.options
-            o[keyPath: path] = $0
-            model.setOptions(o)
-        }))
     }
 }
 
 // MARK: - Small parts
+
+struct HalfCircle: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.midX, y: r.minY))
+        p.addArc(center: CGPoint(x: r.midX, y: r.midY), radius: r.width / 2, startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: false)
+        p.closeSubpath()
+        return p
+    }
+}
 
 func keycap(_ k: String) -> some View {
     Text(k)
@@ -570,18 +589,18 @@ func dueText(_ due: Due) -> String {
     due.label(today: Calendar.current.dateComponents([.year, .month, .day], from: Date()))
 }
 
-/// The row look shared by every list: a soft tint when selected, fainter on hover.
-struct RowBackground: ViewModifier {
+/// The card look: a raised surface, a hairline border, the accent border when selected.
+struct CardBackground: ViewModifier {
     let selected: Bool
     let hover: Bool
 
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, 10)
-            .background(RoundedRectangle(cornerRadius: Look.rowRadius).fill(selected ? Look.selected : hover ? Look.hover : .clear))
-            .overlay(alignment: .leading) {
-                if selected { Capsule().fill(Look.accent).frame(width: 2.5).padding(.vertical, 9) }
-            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Look.cardRadius).fill(Look.card))
+            .overlay(RoundedRectangle(cornerRadius: Look.cardRadius)
+                .strokeBorder(selected ? Look.accent : Color.primary.opacity(hover ? 0.16 : 0.08), lineWidth: selected ? 1.5 : 1))
             .contentShape(Rectangle())
     }
 }
@@ -597,58 +616,62 @@ struct PanelActions {
     var toggleMenuBar: () -> Void
 }
 
-struct TodoRow: View {
+struct TodoCard: View {
     let todo: Todo
     @ObservedObject var model: AppModel
     var field: FocusState<Focus?>.Binding
     @State private var hover = false
 
-    private var selected: Bool { model.selection == .todo(todo.id) }
+    private var item: NavItem { todo.done ? .done(todo.id) : .todo(todo.id) }
+    private var selected: Bool { model.selection == item }
     private var editingDue: Bool { model.focus == .editDue(todo.id) }
     private var editingText: Bool { model.focus == .editText(todo.id) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
-                Button { model.finish(todo.id) } label: {
-                    Circle().strokeBorder(circleColor, lineWidth: 1.3).frame(width: 14, height: 14)
-                }
-                .buttonStyle(.plain)
-                .help(tr("Finish (x)", "完了（x）"))
-                if editingText {
-                    TextField("", text: $model.draft)
-                        .textFieldStyle(.plain).font(.system(size: 13.5))
-                        .focused(field, equals: .editText(todo.id))
-                        .onSubmit { model.submitEdit(todo.id) }
-                } else {
-                    Text(todo.text).font(.system(size: 13.5)).lineLimit(1).truncationMode(.tail)
-                }
-                Spacer(minLength: 12)
-                if model.pendingDelete == todo.id {
-                    Text(tr("⌫ again to delete", "もう一度 ⌫ で消す")).font(.system(size: 11.5)).foregroundColor(.red)
-                } else if let due = todo.due {
-                    Text(dueText(due)).font(.system(size: 11.5, weight: dueWeight).monospacedDigit()).foregroundColor(dueColor)
-                        .onTapGesture { model.startDue(todo.id) }
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                Text("#\(todo.id)").font(.system(size: 11, design: .monospaced)).foregroundColor(Look.faint)
+                Spacer()
+                if let src = todo.source { Text(src).font(.system(size: 11)).foregroundColor(Look.faint) }
             }
-            .frame(height: 34)
-            if editingDue { dueEditor.padding(.leading, 26).padding(.bottom, 8) }
+            if editingText {
+                TextField("", text: $model.draft, axis: .vertical)
+                    .textFieldStyle(.plain).font(.system(size: 13.5)).lineLimit(1...4)
+                    .focused(field, equals: .editText(todo.id))
+                    .onSubmit { model.submitEdit(todo.id) }
+            } else {
+                Text(todo.text).font(.system(size: 13.5))
+                    .strikethrough(todo.done, color: Look.faint)
+                    .foregroundColor(todo.done ? Look.faint : .primary)
+                    .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            }
+            if editingDue {
+                dueEditor
+            } else if let due = todo.due, !todo.done {
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar").font(.system(size: 10))
+                    Text(dueText(due)).font(.system(size: 11.5, weight: todo.dueState == .overdue ? .semibold : .regular).monospacedDigit())
+                }
+                .foregroundColor(dueColor)
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(todo.dueState == .overdue ? Look.accent.opacity(0.6) : Look.hairline, lineWidth: 1))
+            }
+            if model.pendingDelete == todo.id {
+                Text(tr("⌫ again to delete", "もう一度 ⌫ で消す")).font(.system(size: 11.5)).foregroundColor(Look.accent)
+            }
         }
-        .modifier(RowBackground(selected: selected, hover: hover))
+        .modifier(CardBackground(selected: selected, hover: hover))
         .onHover { hover = $0 }
-        .onTapGesture(count: 2) { model.startEdit(todo.id) }
-        .onTapGesture { model.selection = .todo(todo.id) }
+        .onTapGesture(count: 2) { if !todo.done { model.startEdit(todo.id) } }
+        .onTapGesture { model.selection = item }
         .contextMenu {
-            Button(tr("Set Deadline…  d", "期限…  d")) { model.startDue(todo.id) }
-            Button(tr("Edit  e", "書き直す  e")) { model.startEdit(todo.id) }
-            Button(tr("Move to Top  t", "一番上へ  t")) { model.top(todo.id) }
-            Divider()
+            if !todo.done {
+                Button(tr("Set Deadline…  d", "期限…  d")) { model.startDue(todo.id) }
+                Button(tr("Edit  e", "書き直す  e")) { model.startEdit(todo.id) }
+                Button(tr("Finish  x", "完了  x")) { model.finish(todo.id) }
+            }
             Button(tr("Delete", "消す")) { model.change(["rm", String(todo.id)]) }
         }
-    }
-
-    private var circleColor: Color {
-        todo.dueState == .overdue ? Look.accent : Color.secondary.opacity(selected ? 0.8 : 0.45)
     }
 
     private var dueColor: Color {
@@ -659,77 +682,51 @@ struct TodoRow: View {
         }
     }
 
-    private var dueWeight: Font.Weight { todo.dueState == .overdue ? .semibold : .regular }
-
-    /// Lives in the row, so it stays open until Enter, Esc or a choice.
+    /// Lives in the card, so it stays open until Enter, Esc or a choice.
     private var dueEditor: some View {
-        HStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: 6) {
             TextField(tr("12/20 15:00, tomorrow, fri", "12/20 15:00、明日 9時、金曜"), text: $model.draft)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5))
-                .padding(.horizontal, 8).frame(width: 200, height: 24)
+                .padding(.horizontal, 8).frame(height: 24)
                 .overlay(RoundedRectangle(cornerRadius: 5).stroke(Look.accent, lineWidth: 1))
                 .focused(field, equals: .editDue(todo.id))
                 .onSubmit { model.submitDue(todo.id, model.draft) }
-            ForEach([(tr("Today", "今日"), "today"), (tr("Tomorrow", "明日"), "tomorrow"), ("+3d", "+3d"), ("+1w", "+1w"),
-                     (tr("None", "なし"), "none")], id: \.1) { item in
-                Button(item.0) { model.submitDue(todo.id, item.1) }
-                    .buttonStyle(.plain).font(.system(size: 12)).foregroundColor(.primary)
-            }
-            Spacer()
-        }
-    }
-}
-
-struct DoneRow: View {
-    let todo: Todo
-    @ObservedObject var model: AppModel
-    @State private var hover = false
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Button { model.reopen(todo.id) } label: {
-                ZStack {
-                    Circle().fill(Look.accent).frame(width: 14, height: 14)
-                    Image(systemName: "checkmark").font(.system(size: 7.5, weight: .bold))
-                        .foregroundColor(.white)
+            HStack(spacing: 10) {
+                ForEach([(tr("Today", "今日"), "today"), (tr("Tomorrow", "明日"), "tomorrow"), ("+3d", "+3d"), ("+1w", "+1w"),
+                         (tr("None", "なし"), "none")], id: \.1) { item in
+                    Button(item.0) { model.submitDue(todo.id, item.1) }
+                        .buttonStyle(.plain).font(.system(size: 11.5)).foregroundColor(.primary)
                 }
             }
-            .buttonStyle(.plain)
-            .help(tr("Bring back (x)", "戻す（x）"))
-            Text(todo.text).font(.system(size: 13.5)).strikethrough(color: Look.faint).foregroundColor(Look.faint).lineLimit(1)
-            Spacer()
-            if model.pendingDelete == todo.id {
-                Text(tr("⌫ again to delete", "もう一度 ⌫ で消す")).font(.system(size: 11.5)).foregroundColor(.red)
-            }
         }
-        .frame(height: 32)
-        .modifier(RowBackground(selected: model.selection == .done(todo.id), hover: hover))
-        .onHover { hover = $0 }
-        .onTapGesture { model.selection = .done(todo.id) }
     }
 }
 
-struct LinearRow: View {
+struct LinearCard: View {
     let issue: LinearIssue
     let selected: Bool
     let action: () -> Void
     @State private var hover = false
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text(issue.identifier).font(.system(size: 11.5, design: .monospaced)).foregroundColor(Look.faint)
-                .frame(width: 70, alignment: .leading)
-            Text(issue.title).font(.system(size: 13.5)).lineLimit(1)
-            Spacer(minLength: 12)
-            if let d = issue.dueDate, let due = Due(d) {
-                Text(dueText(due)).font(.system(size: 11.5)).foregroundColor(Look.faint)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(issue.identifier).font(.system(size: 11, design: .monospaced)).foregroundColor(Look.faint)
+                Spacer()
+                Text(issue.stateName).font(.system(size: 11))
+                    .foregroundColor(issue.stateType == "started" ? .primary : Look.faint)
             }
-            Text(issue.stateName).font(.system(size: 11.5))
-                .foregroundColor(issue.stateType == "started" ? .primary : Look.faint)
+            Text(issue.title).font(.system(size: 13.5)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            if let d = issue.dueDate, let due = Due(d) {
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar").font(.system(size: 10))
+                    Text(dueText(due)).font(.system(size: 11.5))
+                }
+                .foregroundColor(Look.faint)
+            }
         }
-        .frame(height: 34)
-        .modifier(RowBackground(selected: selected, hover: hover))
+        .modifier(CardBackground(selected: selected, hover: hover))
         .onHover { hover = $0 }
         .onTapGesture(perform: action)
         .help(tr("Open in Linear (↵)", "Linear で開く（↵）"))

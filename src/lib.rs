@@ -24,6 +24,9 @@ pub struct Todo {
     pub text: String,
     #[serde(default)]
     pub done: bool,
+    /// Started but not finished (the "In progress" column).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub doing: bool,
     /// Unix seconds.
     pub created: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -109,6 +112,7 @@ impl List {
             id,
             text,
             done: false,
+            doing: false,
             created: at,
             done_at: None,
             source,
@@ -134,6 +138,18 @@ impl List {
         let t = self.find(id)?;
         t.done = done;
         t.done_at = done.then_some(at);
+        if done {
+            t.doing = false;
+        }
+        Ok(())
+    }
+
+    /// Move to "In progress" (`true`) or back to "To do" (`false`). Either way it is no longer done.
+    pub fn set_doing(&mut self, id: u64, doing: bool) -> Result<(), Error> {
+        let t = self.find(id)?;
+        t.doing = doing;
+        t.done = false;
+        t.done_at = None;
         Ok(())
     }
 
@@ -358,6 +374,20 @@ mod tests {
         l.set_done(1, false, 60).unwrap();
         assert_eq!(l.todos[0].done_at, None);
         assert_eq!(l.set_done(9, true, 0), Err(Error::NotFound(9)));
+    }
+
+    #[test]
+    fn doing_and_done_exclude_each_other() {
+        let mut l = list();
+        l.add("a", false, None, 0).unwrap();
+        l.set_doing(1, true).unwrap();
+        assert!(l.todos[0].doing && !l.todos[0].done);
+        l.set_done(1, true, 5).unwrap();
+        assert!(!l.todos[0].doing && l.todos[0].done);
+        l.set_doing(1, true).unwrap();
+        assert!(l.todos[0].doing && !l.todos[0].done && l.todos[0].done_at.is_none());
+        l.set_doing(1, false).unwrap();
+        assert!(!l.todos[0].doing && !l.todos[0].done);
     }
 
     #[test]
