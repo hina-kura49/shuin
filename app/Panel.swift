@@ -463,7 +463,7 @@ final class AppModel: ObservableObject {
                     self.draft = ""
                     self.focus = .list
                     if let id { self.follow = .todo(id) }
-                    if self.tutorial == .new { self.nextTutorialStep() }
+                    if self.tutorial == .new { self.completeTutorialStep() }
                 }
                 self.refresh()
             }
@@ -646,6 +646,8 @@ final class AppModel: ObservableObject {
     @Published var tutorial: TutorialStep?
     /// Where to go back to when it ends.
     private var tutorialReturn = mainSpace
+    /// The card of each step on the tutorial board.
+    private var tutorialCardIDs: [TutorialStep: Int] = [:]
     /// The column a grabbed card started in (the carry step needs it to change).
     private var tutorialGrabColumn: Int?
 
@@ -657,13 +659,16 @@ final class AppModel: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async {
             _ = runCLI(cli, ["space", "rm", tutorialSpace, "--force"])
             let sp = spaceArgs(tutorialSpace)
-            for (text, state) in tutorialCards {
+            var ids: [TutorialStep: Int] = [:]
+            for (n, (text, state)) in tutorialCards.enumerated() {
                 let r = runCLI(cli, sp + ["add", "--", text])
                 guard let id = addedID(r.out) else { continue }
+                if let step = TutorialStep(rawValue: n), step.card == text { ids[step] = id }
                 if state == "doing" { _ = runCLI(cli, sp + ["start", String(id)]) }
                 if state == "done" { _ = runCLI(cli, sp + ["done", String(id)]) }
             }
             DispatchQueue.main.async {
+                self.tutorialCardIDs = ids
                 self.switchSpace(tutorialSpace)
                 self.tutorial = .move
                 self.follow = .todo(1)
@@ -680,7 +685,16 @@ final class AppModel: ObservableObject {
         DispatchQueue.global(qos: .utility).async { _ = runCLI(cli, ["space", "rm", tutorialSpace, "--force"]) }
     }
 
-    /// Go to the next step (also the "next" button, for when a step will not register).
+    /// The step was done: its card is finished (moves to Done), then on to the next.
+    func completeTutorialStep() {
+        guard let t = tutorial else { return }
+        if let id = tutorialCardIDs[t], snapshot.todos.first(where: { $0.id == id })?.done != true {
+            change(["done", String(id)])
+        }
+        nextTutorialStep()
+    }
+
+    /// Go to the next step (also the "skip" button: the card stays open).
     func nextTutorialStep() {
         guard let t = tutorial else { return }
         tutorial = TutorialStep(rawValue: t.rawValue + 1) ?? .end
@@ -722,7 +736,7 @@ final class AppModel: ObservableObject {
         case .end:
             break
         }
-        if done { nextTutorialStep() }
+        if done { completeTutorialStep() }
     }
 
     func handleKeyUp(_ e: NSEvent) {

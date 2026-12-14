@@ -590,18 +590,27 @@ enum TutorialStep: Int, CaseIterable {
         }
     }
 
+    /// The card on the tutorial board for this step; it is finished (moves to Done) when the step is done.
+    var card: String? {
+        switch self {
+        case .move: return tr("Try it: move up and down with j and k", "やってみよう：j と k で上下のカードに移る")
+        case .column: return tr("Try it: move to the next column with h and l", "やってみよう：h と l でとなりの列へ移る")
+        case .new: return tr("Try it: make a card right under this one with i", "やってみよう：i でこのすぐ下に新しいカードを作る")
+        case .carry: return tr("Try it: grab a card with Space and carry it to another column", "やってみよう：Space でつかんで別の列へ運ぶ")
+        case .open: return tr("Try it: open a card with Enter, back with Esc", "やってみよう：Enter で開いて Esc で戻る")
+        case .finish: return tr("Try it: select this card and finish it with x", "やってみよう：このカードを選んで x で終える")
+        case .end: return nil
+        }
+    }
+
     /// "2 / 6" (the last one is not counted as a task)
     var progress: String { "\(min(rawValue + 1, TutorialStep.allCases.count - 1)) / \(TutorialStep.allCases.count - 1)" }
 }
 
-/// The sample cards: (text, state), in board order. state: todo, doing, done.
-let tutorialCards: [(String, String)] = [
-    (tr("Welcome. Move with j and k", "ようこそ。j と k で上下に動けます"), "todo"),
-    (tr("h and l move to the next column", "h と l で、となりの列へ動けます"), "todo"),
-    (tr("Grab me with Space and carry me to In progress", "Space でつかんで、進行中へ運んでみてください"), "todo"),
-    (tr("Enter opens a card: details, deadline, priority", "Enter で開くと、説明・期限・緊急度を書けます"), "doing"),
-    (tr("Cards finished with x come here", "x で終えたカードはここに来ます"), "done"),
-]
+/// The tutorial board: one card per step (in To do, in order), and one in In progress to carry cards next to.
+let tutorialCards: [(String, String)] =
+    TutorialStep.allCases.compactMap { $0.card.map { ($0, "todo") } }
+    + [(tr("In progress: carry a card here with Space and l", "進行中の列。Space と l でカードをここへ運べます"), "doing")]
 
 /// The choices of the repeat picker (r) and the value the CLI takes.
 let repeatPresets: [(label: String, value: String)] = [
