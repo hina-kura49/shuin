@@ -1,0 +1,22 @@
+[package]
+name = "todobar"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "A to-do list in the macOS menu bar that you and Claude Code can both add to"
+readme = "README.md"
+keywords = ["todo", "macos", "menubar", "claude-code"]
+categories = ["command-line-utilities"]
+authors = ["Kurashina Hinata"]
+repository = "https://github.com/hina-kura49/todobar"
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
