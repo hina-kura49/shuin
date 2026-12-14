@@ -40,6 +40,26 @@ Claude Code will then run commands like this when it finds something for you to 
 todobar add --from claude "Check the staging deploy after lunch"
 ```
 
+## Keyboard
+
+Press **⌃⇧T** anywhere to open the panel. It starts in the list:
+
+| Key | What it does |
+| --- | --- |
+| `j` / `k` (or ↓ / ↑) | Move down / up |
+| `h` / `l` (or ← / →) | Jump to the previous / next section (to-dos, done, Linear) |
+| `g` / `G` | First / last row |
+| `x`, Enter or Space | Finish the to-do (bring back a done one, open a Linear issue) |
+| `d` | Set the deadline (type it, Enter; Esc cancels) |
+| `e` | Edit the text |
+| `t` | Move to the top |
+| `⌫` twice | Delete |
+| `a` | Add a to-do |
+| `v` | Show or hide the done ones |
+| `r` | Refresh |
+| Tab / Shift-Tab | Add field → deadline field → list |
+| Esc | Leave a field; in the list, close the panel |
+
 ## Linear
 
 Choose **Connect Linear…** in ⚙ and paste a personal API key (Linear → Settings → Security & access → Personal API keys).

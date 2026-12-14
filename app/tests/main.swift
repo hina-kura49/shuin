@@ -70,5 +70,27 @@ check(!Linear.query(activeCycleOnly: false).contains("cycle"), "no cycle filter"
 
 check(claudeInstructions(cliPath: "/x/todobar").contains("/x/todobar add --from claude"), "instructions use the path")
 
+// keyboard
+let items: [NavItem] = [.todo(1), .todo(2), .done(9), .linear("DEV-1"), .linear("DEV-2")]
+check(moved(nil, in: items, by: 1) == .todo(1), "nothing selected → first")
+check(moved(.todo(1), in: items, by: 1) == .todo(2), "j")
+check(moved(.todo(1), in: items, by: -1) == .todo(1), "k at the top stays")
+check(moved(.linear("DEV-2"), in: items, by: 1) == .linear("DEV-2"), "j at the bottom stays")
+check(jumpedSection(.todo(2), in: items, dir: 1) == .done(9), "l → next section")
+check(jumpedSection(.done(9), in: items, dir: 1) == .linear("DEV-1"), "l → Linear")
+check(jumpedSection(.linear("DEV-2"), in: items, dir: -1) == .done(9), "h → previous section")
+check(jumpedSection(.todo(1), in: items, dir: -1) == .todo(1), "h at the first section stays")
+check(reselected(.todo(2), oldItems: items, newItems: [.todo(1), .done(2), .done(9)]) == .todo(1),
+      "finished last to-do → the one above")
+check(reselected(.todo(1), oldItems: items, newItems: [.todo(2), .done(1)]) == .todo(2), "finished first → next")
+check(reselected(.todo(1), oldItems: [.todo(1)], newItems: [.done(1)]) == .done(1), "no to-dos left → other section")
+check(navItems(snap, showDone: false, doneLimit: 5, linear: ["A"], showLinear: true) == [.todo(2), .todo(3), .linear("A")],
+      "rows in order, done hidden")
+check(listKey(chars: "j", keyCode: 38) == .down && listKey(chars: "", keyCode: KeyCode.up) == .up, "j and ↑")
+check(listKey(chars: "x", keyCode: 7) == .activate && listKey(chars: "\r", keyCode: KeyCode.enter) == .activate, "x and Enter")
+check(listKey(chars: "q", keyCode: 12) == nil, "unknown key")
+check(Focus.add.tabbed(back: false) == .addDue && Focus.list.tabbed(back: false) == .add, "Tab order")
+check(Focus.add.tabbed(back: true) == .list && Focus.editDue(3).tabbed(back: false) == .list, "Shift-Tab, editing")
+
 if failures > 0 { print("\(failures) failed"); exit(1) }
 print("all app tests passed")

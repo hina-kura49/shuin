@@ -188,3 +188,108 @@ func claudeInstructions(cliPath: String) -> String {
     1 件は短く 1 行で、何をするかが分かるように書いてください。期限は本当にあるときだけ付けてください。
     """)
 }
+
+// MARK: - Keyboard
+
+/// One row the keyboard can select in the panel.
+enum NavItem: Hashable {
+    case todo(Int), done(Int), linear(String)
+
+    var section: Int {
+        switch self {
+        case .todo: return 0
+        case .done: return 1
+        case .linear: return 2
+        }
+    }
+}
+
+/// The rows in the order the panel shows them.
+func navItems(_ s: Snapshot, showDone: Bool, doneLimit: Int, linear: [String], showLinear: Bool) -> [NavItem] {
+    s.open.map { .todo($0.id) }
+        + (showDone ? s.recentlyDone(limit: doneLimit).map { .done($0.id) } : [])
+        + (showLinear ? linear.map { .linear($0) } : [])
+}
+
+/// The row after moving `by` rows (clamped at both ends). With nothing selected, the first row.
+func moved(_ sel: NavItem?, in items: [NavItem], by: Int) -> NavItem? {
+    guard !items.isEmpty else { return nil }
+    guard let sel, let i = items.firstIndex(of: sel) else { return items.first }
+    return items[min(max(i + by, 0), items.count - 1)]
+}
+
+/// The first row of the next (`dir` 1) or previous (`dir` -1) section that has rows.
+func jumpedSection(_ sel: NavItem?, in items: [NavItem], dir: Int) -> NavItem? {
+    guard let sel, items.contains(sel) else { return items.first }
+    let sections = Array(Set(items.map(\.section))).sorted()
+    guard let i = sections.firstIndex(of: sel.section) else { return sel }
+    let j = i + dir
+    guard sections.indices.contains(j) else { return sel }
+    return items.first { $0.section == sections[j] }
+}
+
+/// After the selected row went away (finished, deleted), the row now at its old place.
+func reselected(_ sel: NavItem?, oldItems: [NavItem], newItems: [NavItem]) -> NavItem? {
+    guard let sel else { return nil }
+    if newItems.contains(sel) { return sel }
+    guard !newItems.isEmpty else { return nil }
+    let i = oldItems.firstIndex(of: sel) ?? 0
+    // prefer a row of the same section
+    let same = newItems.filter { $0.section == sel.section }
+    if !same.isEmpty {
+        let before = oldItems.prefix(i).filter { $0.section == sel.section }.count
+        return same[min(before, same.count - 1)]
+    }
+    return newItems[min(i, newItems.count - 1)]
+}
+
+/// What a key does in the list (when no text field is being typed in).
+enum ListKey: Equatable {
+    case down, up, prevSection, nextSection, first, last
+    case activate, dueDate, edit, top, delete, add, refresh, toggleDone
+}
+
+/// Key codes that do not come as characters.
+enum KeyCode {
+    static let enter: UInt16 = 36, tab: UInt16 = 48, space: UInt16 = 49, delete: UInt16 = 51, escape: UInt16 = 53
+    static let left: UInt16 = 123, right: UInt16 = 124, down: UInt16 = 125, up: UInt16 = 126
+}
+
+func listKey(chars: String, keyCode: UInt16) -> ListKey? {
+    switch keyCode {
+    case KeyCode.down: return .down
+    case KeyCode.up: return .up
+    case KeyCode.left: return .prevSection
+    case KeyCode.right: return .nextSection
+    case KeyCode.enter, KeyCode.space: return .activate
+    case KeyCode.delete: return .delete
+    default: break
+    }
+    switch chars {
+    case "j": return .down
+    case "k": return .up
+    case "h": return .prevSection
+    case "l": return .nextSection
+    case "g": return .first
+    case "G": return .last
+    case "x": return .activate
+    case "d": return .dueDate
+    case "e": return .edit
+    case "t": return .top
+    case "a", "i", "n": return .add
+    case "r": return .refresh
+    case "v": return .toggleDone
+    default: return nil
+    }
+}
+
+/// Where the keyboard is in the panel. Tab goes add → due → list → add.
+enum Focus: Hashable {
+    case list, add, addDue, editText(Int), editDue(Int)
+
+    func tabbed(back: Bool) -> Focus {
+        let order: [Focus] = [.add, .addDue, .list]
+        guard let i = order.firstIndex(of: self) else { return .list }
+        return order[(i + (back ? order.count - 1 : 1)) % order.count]
+    }
+}

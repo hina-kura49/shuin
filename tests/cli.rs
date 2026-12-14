@@ -116,4 +116,6 @@ fn deadlines() {
     assert_eq!(e.out(&["remind"]), "[]");
     assert_eq!(e.out(&["due", "2", "none"]), "#2 has no deadline");
     assert!(!e.run(&["due", "2", "someday"]).status.success());
+    assert_eq!(e.out(&["edit", "2", "--", "-renamed"]), "edited #2");
+    assert!(e.out(&["list"]).contains("#2 -renamed"));
 }

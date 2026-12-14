@@ -1,9 +1,10 @@
-// TodoBar.app: the to-do list in the menu bar.
+// TodoBar.app: the to-do list in the menu bar. ⌃⇧T opens it from anywhere.
 // It runs the bundled `todobar json` every few seconds, so to-dos that Claude Code (or you, in a
 // terminal) add with `todobar add` show up right away. Clicking the menu bar opens a panel
 // (app/Panel.swift). Every 30 seconds it asks `todobar remind` for deadlines that have come and
 // shows a notification for each.
 import AppKit
+import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
 import UserNotifications
@@ -40,12 +41,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let popover = NSPopover()
     private var timers: [Timer] = []
     private var model: AppModel!
+    private var keyMonitor: Any?
+    private var hotKey: EventHotKeyRef?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let cliPath = Bundle.main.url(forAuxiliaryExecutable: "todobar-cli")?.path
             ?? (NSHomeDirectory() + "/.cargo/bin/todobar")
         model = AppModel(cliPath: cliPath)
         model.onChange = { [weak self] in self?.updateTitle() }
+        model.close = { [weak self] in self?.popover.performClose(nil) }
 
         item.button?.title = "☐"
         item.button?.target = self
@@ -64,6 +68,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         popover.contentViewController = NSHostingController(rootView: PanelView(model: model, actions: actions))
 
         UNUserNotificationCenter.current().delegate = self
+        registerHotKey()
+        // While the panel is open, keys go to the model first (j/k, Tab, Esc …)
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            guard let self, self.popover.isShown else { return e }
+            // a text field the model does not know about (clicked into) gets its keys
+            let typing = e.window?.firstResponder is NSText
+            return self.model.handleKey(e, typing: typing) ? nil : e
+        }
         registerLoginItemOnce()
         model.refresh()
         model.refreshLinear()
@@ -110,9 +122,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         guard let button = item.button else { return }
         model.refresh()
         model.refreshLinear()
+        model.opened()
         NSApp.activate(ignoringOtherApps: true)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        popover.contentViewController?.view.window?.makeKey()
+        let win = popover.contentViewController?.view.window
+        win?.makeKey()
+        // start in the list, not in the add field AppKit picks by itself
+        DispatchQueue.main.async { win?.makeFirstResponder(nil) }
+    }
+
+    /// ⌃⇧T, from any app. A Carbon hot key needs no Accessibility permission.
+    private func registerHotKey() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, ctx in
+            guard let ctx else { return noErr }
+            let me = Unmanaged<AppDelegate>.fromOpaque(ctx).takeUnretainedValue()
+            DispatchQueue.main.async { me.togglePanel() }
+            return noErr
+        }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
+        let id = EventHotKeyID(signature: OSType(0x5444_4F42), id: 1) // "TDOB"
+        RegisterEventHotKey(UInt32(kVK_ANSI_T), UInt32(controlKey | shiftKey), id, GetApplicationEventTarget(), 0, &hotKey)
     }
 
     // MARK: reminders

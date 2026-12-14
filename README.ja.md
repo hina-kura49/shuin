@@ -40,6 +40,26 @@ cargo install --path .       # 任意: ~/.cargo/bin に todobar コマンドを�
 todobar add --from claude "昼のあとで staging の反映を確かめる"
 ```
 
+## キーボード
+
+どこからでも **⌃⇧T** で開きます。開くと一覧にいます。
+
+| キー | すること |
+| --- | --- |
+| `j` / `k`（↓ / ↑） | 下 / 上へ |
+| `h` / `l`（← / →） | 前 / 次の区切りへ（ToDo・終えたもの・Linear） |
+| `g` / `G` | 先頭 / 最後へ |
+| `x`・Enter・Space | 完了（終えたものは戻す、Linear は開く） |
+| `d` | 期限を決める（書いて Enter、Esc でやめる） |
+| `e` | 書き直す |
+| `t` | 一番上へ |
+| `⌫` を 2 回 | 消す |
+| `a` | 足す |
+| `v` | 終えたものを出す / しまう |
+| `r` | 更新 |
+| Tab / Shift-Tab | 足す欄 → 期限の欄 → 一覧 |
+| Esc | 欄から抜ける。一覧にいるときは閉じる |
+
 ## Linear
 
 ⚙ の **Linear をつなぐ…** を押して、個人の API キー（Linear → Settings → Security & access → Personal API keys）を貼ります。

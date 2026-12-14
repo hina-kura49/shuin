@@ -145,7 +145,10 @@ fn run(args: &[String]) -> Result<String, String> {
         "edit" => {
             let (id, text) = rest.split_first().ok_or("usage: todobar edit ID TEXT...")?;
             let id = parse_id(id)?;
-            let text = text.join(" ");
+            let text = text
+                .strip_prefix(&["--".to_string()][..])
+                .unwrap_or(text)
+                .join(" ");
             store.update(|l| l.edit(id, &text)).map_err(s)?;
             Ok(format!("edited #{id}"))
         }
