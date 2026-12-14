@@ -27,14 +27,14 @@ check(Snapshot.parse("{\"todos\":[]}") == nil, "no bar text")
 
 // menu bar text
 var o = BarOptions()
-check(barTitle(snap, o, linearCount: nil) == "☐ 2 !1", "count and overdue by default")
+check(barTitle(snap, o, linearCount: nil) == "2 !1", "count and overdue by default")
 o.showOverdue = false
-check(barTitle(snap, o, linearCount: 4) == "☐ 2", "Linear hidden unless turned on")
+check(barTitle(snap, o, linearCount: 4) == "2", "Linear hidden unless turned on")
 o.showNext = true
 o.showLinear = true
-check(barTitle(Snapshot(bar: "", todos: [snap.todos[2]]), o, linearCount: 4) == "☐ 1 · a long to-do that d… · L 4",
+check(barTitle(Snapshot(bar: "", todos: [snap.todos[2]]), o, linearCount: 4) == "1 · a long to-do that d… · L 4",
       "next is cut, Linear count")
-check(barTitle(Snapshot(bar: "", todos: []), BarOptions(), linearCount: nil) == "☑", "nothing left")
+check(barTitle(Snapshot(bar: "", todos: []), BarOptions(), linearCount: nil) == "", "nothing left: only the logo")
 
 // deadline labels
 let today = DateComponents(year: 2026, month: 12, day: 14) // a Monday

@@ -246,7 +246,8 @@ let barNextMax = 20
 /// The menu bar text, for example "☐ 3", "☐ 3 !1", "☐ 3 · Review the PR", "☐ 3 · L 4".
 func barTitle(_ s: Snapshot, _ o: BarOptions, linearCount: Int?) -> String {
     let open = s.open
-    var parts = [open.isEmpty ? "☑" : "☐ \(open.count)"]
+    // the logo is the image beside it; the text is only the numbers
+    var parts = [open.isEmpty ? "" : "\(open.count)"]
     if o.showOverdue && s.overdue > 0 { parts[0] += " !\(s.overdue)" }
     if o.showToday && s.dueToday > 0 { parts[0] += " ⏰\(s.dueToday)" }
     if o.showNext, let next = open.first {
@@ -254,7 +255,7 @@ func barTitle(_ s: Snapshot, _ o: BarOptions, linearCount: Int?) -> String {
         parts.append(t)
     }
     if o.showLinear, let n = linearCount { parts.append("L \(n)") }
-    return parts.joined(separator: " · ")
+    return parts.filter { !$0.isEmpty }.joined(separator: " · ")
 }
 
 /// The text to paste into CLAUDE.md so Claude Code adds to the list.

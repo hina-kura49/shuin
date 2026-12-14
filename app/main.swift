@@ -216,6 +216,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
                 it.button?.toolTip = tr("Shuin (⌘⇧ or ⌃⇧T). Right-click for settings.", "Shuin（⌘⇧ か ⌃⇧T）。右クリックで設定")
                 item = it
             }
+            item?.button?.image = menuBarLogo()
+            item?.button?.imagePosition = .imageLeading
             item?.button?.title = ""
             updateTitle()
         } else if let it = item {
@@ -224,9 +226,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         }
     }
 
+    /// The logo (two bands rising to the right) as a template image, so it takes the menu bar's colour.
+    private func menuBarLogo() -> NSImage {
+        let img = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in
+            NSColor.black.set()
+            // like the logo: the outer corners (top left, bottom right) are round
+            let r: CGFloat = 2.6
+            let lower = NSBezierPath()
+            lower.move(to: NSPoint(x: 2, y: 1))
+            lower.line(to: NSPoint(x: 14 - r, y: 1 + 3.4 * (12 - r) / 12))
+            lower.curve(to: NSPoint(x: 14, y: 4.4 + r), controlPoint1: NSPoint(x: 14, y: 4.4), controlPoint2: NSPoint(x: 14, y: 4.4))
+            lower.line(to: NSPoint(x: 14, y: 8.8))
+            lower.line(to: NSPoint(x: 2, y: 5.4))
+            lower.close()
+            lower.fill()
+            let upper = NSBezierPath()
+            upper.move(to: NSPoint(x: 2, y: 6.8))
+            upper.line(to: NSPoint(x: 14, y: 10.2))
+            upper.line(to: NSPoint(x: 14, y: 14.6))
+            upper.line(to: NSPoint(x: 2 + r, y: 11.2 + 3.4 * r / 12))
+            upper.curve(to: NSPoint(x: 2, y: 11.2 - r), controlPoint1: NSPoint(x: 2, y: 11.2), controlPoint2: NSPoint(x: 2, y: 11.2))
+            upper.close()
+            upper.fill()
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }
+
     private func updateTitle() {
         guard let item else { return }
-        let title = model.failed ? "☐ ?" :
+        let title = model.failed ? "?" :
             barTitle(model.snapshot, model.options, linearCount: model.hasLinearKey ? model.linear.count : nil)
         guard item.button?.title != title else { return }
         let attr = NSMutableAttributedString(string: title, attributes: [.font: NSFont.menuBarFont(ofSize: 0)])
