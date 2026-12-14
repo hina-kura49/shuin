@@ -642,6 +642,11 @@ final class AppModel: ObservableObject {
         if e.keyCode == KeyCode.space { grab.spaceUp() }
     }
 
+    /// True while an input method has unconfirmed (marked) text in the focused field.
+    private func imeComposing() -> Bool {
+        (NSApp.keyWindow?.firstResponder as? NSTextInputClient)?.hasMarkedText() ?? false
+    }
+
     /// Handle a key typed while the window is open. Returns false to let a text field have it.
     /// Whether a text field is in use is decided by `focus` (the model), not by AppKit's first
     /// responder, so h/j/k/l never end up typed into the input by accident.
@@ -701,7 +706,9 @@ final class AppModel: ObservableObject {
         if mods == [.command] && e.charactersIgnoringModifiers == "r" { refresh(); refreshLinear(force: true); return true }
         // Enter confirms a one-line field here, not through the field itself: it works even when
         // AppKit has not made the field the first responder (the deadline could not be set before).
-        if e.keyCode == KeyCode.enter && mods.isEmpty && !e.modifierFlags.contains(.shift) {
+        // While Japanese (or any IME) text is being converted, Enter confirms the conversion: leave it
+        // to the field. Taking it here sent an empty name (a new status could not be added).
+        if e.keyCode == KeyCode.enter && mods.isEmpty && !e.modifierFlags.contains(.shift) && !imeComposing() {
             switch focus {
             case .editDue(let id): submitDue(id, draft); return true
             case .editText(let id): submitEdit(id); return true
