@@ -112,6 +112,8 @@ check(listKey(chars: "x", keyCode: 7) == .finish && listKey(chars: "q", keyCode:
 check(listKey(chars: "\r", keyCode: KeyCode.enter) == .activate && listKey(chars: "n", keyCode: 45) == .new, "Enter edits, n makes new")
 check(newCardColumn(.doing) == .doing && newCardColumn(.todo) == .todo, "n stays in To do / In progress")
 check(newCardColumn(.done) == .todo && newCardColumn(.linear) == .todo && newCardColumn(nil) == .todo, "n elsewhere → To do")
+check(duePresetMoved(0, by: 1) == 1 && duePresetMoved(0, by: -1) == 0 && duePresetMoved(4, by: 1) == 4, "h/l through the deadline choices")
+check(duePresets.first?.when == "today" && duePresets.last?.when == "none", "deadline choices")
 check(addedID("added #12: buy milk (due 2026-12-20)") == 12 && addedID("nope") == nil, "id from add")
 check(Focus.newCard(1).tabbed(back: false) == .add, "Tab from a new card")
 check(Focus.add.tabbed(back: false) == .list && Focus.list.tabbed(back: false) == .add, "Tab switches")

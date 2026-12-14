@@ -56,7 +56,7 @@ Tap Command+Shift or press **⌃⇧T** anywhere to open the window. It starts in
 | `g` / `G` | First / last card in the column |
 | Enter (or `e`) | Edit the card (bring back a done one, open a Linear issue) |
 | `x` | Finish the to-do (bring back a done one) |
-| `d` | Set the deadline (type it, Enter; Esc cancels) |
+| `d` | Set the deadline: `h` / `l` pick Today · Tomorrow · +3d · +1w · None and Enter sets it, or type a date (12/20 15:00, fri); Esc cancels |
 | `t` | Move to the top |
 | `⌫` twice | Delete |
 | `n` | New card in this column (Enter adds, Esc cancels) |

@@ -30,6 +30,8 @@ final class AppModel: ObservableObject {
     @Published var paletteIndex = 0
     /// Space grabs the selected card; while grabbed, h/j/k/l move the card instead of the selection.
     @Published var grab = Grab()
+    /// The highlighted choice under the deadline editor (今日・明日・+3d・+1w・なし).
+    @Published var dueChoice = 0
     var grabbing: Bool { grab.active }
     /// After moving a card, keep it selected in its new column once the list comes back.
     private var follow: NavItem?
@@ -167,7 +169,9 @@ final class AppModel: ObservableObject {
 
     func startDue(_ id: Int) {
         selection = .todo(id)
-        draft = todo(id)?.dueKey?.replacingOccurrences(of: "T", with: " ") ?? ""
+        // Starts empty, so h / l pick a choice; typing writes a date instead.
+        draft = ""
+        dueChoice = 0
         focus = .editDue(id)
     }
 
@@ -178,8 +182,9 @@ final class AppModel: ObservableObject {
     }
 
     func submitDue(_ id: Int, _ when: String) {
-        let w = when.trimmingCharacters(in: .whitespaces)
-        change(["due", String(id), w.isEmpty ? "none" : w]) { ok in if ok { self.focus = .list } }
+        var w = when.trimmingCharacters(in: .whitespaces)
+        if w.isEmpty { w = duePresets[dueChoice].when }  // nothing typed: the highlighted choice
+        change(["due", String(id), w]) { ok in if ok { self.focus = .list } }
     }
 
     func submitEdit(_ id: Int) {
@@ -313,6 +318,12 @@ final class AppModel: ObservableObject {
                 close()
             }
             return true
+        }
+        // the deadline editor: while nothing is typed, h / l (← / →) pick 今日・明日・+3d・+1w・なし
+        if case .editDue = focus, draft.isEmpty, mods.isEmpty {
+            let c = e.charactersIgnoringModifiers ?? ""
+            if c == "h" || e.keyCode == KeyCode.left { dueChoice = duePresetMoved(dueChoice, by: -1); return true }
+            if c == "l" || e.keyCode == KeyCode.right { dueChoice = duePresetMoved(dueChoice, by: 1); return true }
         }
         if e.keyCode == KeyCode.tab && mods.isEmpty {
             focus = focus.tabbed(back: e.modifierFlags.contains(.shift))
@@ -661,6 +672,7 @@ struct PanelView: View {
         }
         if case .newCard = model.focus { return [("↵", tr("Add", "作る")), ("@", tr("Deadline", "期限")), ("esc", tr("Cancel", "やめる"))] }
         if case .editText = model.focus { return [("↵", tr("Save", "保存")), ("esc", tr("Cancel", "やめる"))] }
+        if case .editDue = model.focus { return [("h l", tr("Pick", "選ぶ")), ("↵", tr("Set", "決める")), ("esc", tr("Cancel", "やめる"))] }
         if model.focus == .add { return [("↵", tr("To the board", "ボードへ")), ("esc", tr("Clear", "やめる"))] }
         switch model.selection {
         case .todo: return [("hjkl", tr("Move", "移動")), ("↵", tr("Edit", "書き直す")), ("space", tr("Grab", "つかむ")),
@@ -800,18 +812,27 @@ struct TodoCard: View {
     /// Lives in the card, so it stays open until Enter, Esc or a choice.
     private var dueEditor: some View {
         VStack(alignment: .leading, spacing: 6) {
-            TextField(tr("12/20 15:00, tomorrow, fri", "12/20 15:00、明日 9時、金曜"), text: $model.draft)
+            TextField(todo.dueKey.map { k in
+                          let now = k.replacingOccurrences(of: "T", with: " ")
+                          return tr("Now \(now) · h l to pick, or type 12/20 15:00", "今 \(now)・h l で選ぶ／書くなら 12/20 15:00")
+                      } ?? tr("h l to pick, or type 12/20 15:00", "h l で選ぶ／書くなら 12/20 15:00、金曜"),
+                      text: $model.draft)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5))
                 .padding(.horizontal, 8).frame(height: 24)
                 .overlay(RoundedRectangle(cornerRadius: 5).stroke(Look.accent, lineWidth: 1))
                 .focused(field, equals: .editDue(todo.id))
                 .onSubmit { model.submitDue(todo.id, model.draft) }
-            HStack(spacing: 10) {
-                ForEach([(tr("Today", "今日"), "today"), (tr("Tomorrow", "明日"), "tomorrow"), ("+3d", "+3d"), ("+1w", "+1w"),
-                         (tr("None", "なし"), "none")], id: \.1) { item in
-                    Button(item.0) { model.submitDue(todo.id, item.1) }
-                        .buttonStyle(.plain).font(.system(size: 11.5)).foregroundColor(.primary)
+            HStack(spacing: 4) {
+                ForEach(Array(duePresets.enumerated()), id: \.offset) { i, p in
+                    let on = model.draft.isEmpty && model.dueChoice == i
+                    Button(p.label) { model.submitDue(todo.id, p.when) }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11.5, weight: on ? .semibold : .regular))
+                        .foregroundColor(on ? .white : .primary)
+                        .padding(.horizontal, 7).frame(height: 20)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(on ? Look.accent : Color.clear))
+                        .animation(.easeOut(duration: 0.12), value: on)
                 }
             }
         }

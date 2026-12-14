@@ -366,6 +366,17 @@ enum Focus: Hashable {
     }
 }
 
+/// The choices under the deadline editor, picked with h / l (while nothing is typed) and Enter.
+let duePresets: [(label: String, when: String)] = [
+    (tr("Today", "今日"), "today"), (tr("Tomorrow", "明日"), "tomorrow"), ("+3d", "+3d"), ("+1w", "+1w"),
+    (tr("None", "なし"), "none"),
+]
+
+/// h / l in the deadline editor: move between the choices, stopping at the ends.
+func duePresetMoved(_ i: Int, by d: Int) -> Int {
+    min(max(i + d, 0), duePresets.count - 1)
+}
+
 /// n makes a new card in the column you are on. To do and In progress keep it there; anywhere else
 /// (Done, Linear) it goes to To do.
 func newCardColumn(_ current: BoardColumn?) -> BoardColumn {
