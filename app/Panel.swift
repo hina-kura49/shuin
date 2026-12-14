@@ -748,6 +748,20 @@ final class AppModel: ObservableObject {
         }
         // In a text field: typing, Enter (submits there) and ⌘-shortcuts belong to it
         if focus != .list { return false }
+        // ⌘⌫ deletes, as in Linear (press it again to confirm; ⌫⌫ works too)
+        if mods == [.command] && e.keyCode == KeyCode.delete {
+            let target: Int?
+            if let id = detail { target = id } else if case .todo(let i) = selection { target = i } else if case .done(let i) = selection { target = i } else { target = nil }
+            guard let id = target else { return true }
+            if pendingDelete == id {
+                pendingDelete = nil
+                if detail == id { detail = nil }
+                change(["rm", String(id)])
+            } else {
+                pendingDelete = id
+            }
+            return true
+        }
         guard mods.isEmpty else { return false }
         if typing { NSApp.keyWindow?.makeFirstResponder(nil) }  // a stray focused field must not eat h/j/k/l
         // Shift+Space: the workspaces, to switch (Space alone grabs a card). n there makes a new one.
@@ -1311,7 +1325,7 @@ struct PanelView: View {
         }
         switch model.selection {
         case .todo: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("space", tr("Grab", "つかむ")),
-                            ("x", tr("Done", "完了")), ("d", tr("Due", "期限")), ("p", tr("Priority", "緊急度")), ("s", tr("Sort", "並び替え")), ("i", tr("New", "新しく"))]
+                            ("x", tr("Done", "完了")), ("d", tr("Due", "期限")), ("p", tr("Priority", "緊急度")), ("s", tr("Sort", "並び替え")), ("i", tr("New", "新しく")), ("⌘⌫", tr("Delete", "消す"))]
         case .done: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("space", tr("Grab", "つかむ")), ("x", tr("Undo", "戻す"))]
         case .linear: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("⌘K", tr("Commands", "コマンド"))]
         case nil: return [("i", tr("New", "新しく")), ("f", tr("Find", "探す")), ("⌘,", tr("Statuses", "ステータス")), ("⌘K", tr("Commands", "コマンド"))]
@@ -1493,7 +1507,7 @@ struct TodoCard: View {
                 Text(tr("Created \(createdText(c))", "作成 \(createdText(c))")).font(.system(size: 11)).foregroundColor(Look.faint.opacity(0.8))
             }
             if model.pendingDelete == todo.id {
-                Text(tr("⌫ again to delete", "もう一度 ⌫ で消す")).font(.system(size: 11.5)).foregroundColor(Look.accent)
+                Text(tr("⌫ (or ⌘⌫) again to delete · esc keeps it", "もう一度 ⌫（か ⌘⌫）で消す・esc でやめる")).font(.system(size: 11.5)).foregroundColor(Look.accent)
             }
         }
         .modifier(CardBackground(selected: selected, hover: hover))

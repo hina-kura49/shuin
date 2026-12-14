@@ -290,7 +290,7 @@ let helpSections: [(title: String, keys: [(String, String)])] = [
     (tr("Cards", "カード"), [
         ("i", tr("New card under this one", "この下に新しく")), ("x", tr("Finish", "完了")), ("r  e", tr("Rename", "名前を変える")),
         ("d", tr("Deadline", "期限")), ("p", tr("Priority", "緊急度")), ("⇧ R", tr("Repeat", "繰り返し")),
-        ("t", tr("To the top", "一番上へ")), ("⌫ ⌫", tr("Delete", "消す")),
+        ("t", tr("To the top", "一番上へ")), ("⌘⌫", tr("Delete (twice)", "消す（2 回）")),
     ]),
     (tr("Carry", "運ぶ"), [
         ("space", tr("Grab the card", "カードをつかむ")), ("h j k l", tr("Carry it", "運ぶ")),
