@@ -318,6 +318,7 @@ final class AppModel: ObservableObject {
 
     /// Shift+J / Shift+K: move the grabbed card down / up in its column.
     func moveCardVertically(dir: Int) {
+        if case .done = selection { return }  // Done is always in the order they were finished
         if sort != .manual {
             lastError = tr("Sorted by “\(sort.title)”: press s and pick “As you arranged them” to move cards up and down.",
                            "「\(sort.title)」で並べています。上下に動かすには s で「自分で並べた順」に。")
@@ -593,8 +594,12 @@ final class AppModel: ObservableObject {
         if let id = detail { return detailKey(e, id) }
         if e.keyCode == KeyCode.space {
             if !e.isARepeat {
+                // to-dos and done ones can be grabbed (a done one is carried back with h); Linear cards cannot
                 let canGrab: Bool
-                if case .todo = selection { canGrab = true } else { canGrab = false }
+                switch selection {
+                case .todo, .done: canGrab = true
+                default: canGrab = false
+                }
                 grab.spaceDown(canGrab: canGrab)
             }
             return true
@@ -1035,7 +1040,7 @@ struct PanelView: View {
         switch model.selection {
         case .todo: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("space", tr("Grab", "つかむ")),
                             ("x", tr("Done", "完了")), ("d", tr("Due", "期限")), ("p", tr("Priority", "緊急度")), ("s", tr("Sort", "並び替え")), ("n", tr("New", "新しく"))]
-        case .done: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("x", tr("Undo", "戻す")), ("⌘K", tr("Commands", "コマンド"))]
+        case .done: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("space", tr("Grab", "つかむ")), ("x", tr("Undo", "戻す"))]
         case .linear: return [("hjkl", tr("Move", "移動")), ("↵", tr("Open", "開く")), ("⌘K", tr("Commands", "コマンド"))]
         case nil: return [("n", tr("New", "新しく")), ("f", tr("Find", "探す")), ("⌘,", tr("Statuses", "ステータス")), ("⌘K", tr("Commands", "コマンド"))]
         }
@@ -1164,7 +1169,7 @@ struct TodoCard: View {
 
     private var item: NavItem { todo.done ? .done(todo.id) : .todo(todo.id) }
     private var selected: Bool { model.selection == item }
-    private var grabbed: Bool { selected && model.grabbing && !todo.done && model.focus == .list }
+    private var grabbed: Bool { selected && model.grabbing && model.focus == .list }
     private var editingDue: Bool { model.focus == .editDue(todo.id) }
     private var editingText: Bool { model.focus == .editText(todo.id) }
 
