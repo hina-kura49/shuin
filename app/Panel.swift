@@ -670,7 +670,7 @@ final class AppModel: ObservableObject {
 
 enum Look {
     static let width: CGFloat = 1040   // a board needs room: four columns
-    static let height: CGFloat = 760
+    static let height: CGFloat = 620
     static let radius: CGFloat = 12
     static let cardRadius: CGFloat = 8
     /// The concept colour: red, used sparingly.
