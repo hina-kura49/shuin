@@ -178,6 +178,12 @@ check(!tap.flagsChanged(command: false, shift: false, other: false, at: 2.2), "w
 _ = tap.flagsChanged(command: true, shift: true, other: false, at: 3)
 check(!tap.flagsChanged(command: false, shift: false, other: false, at: 5), "held too long")
 check(!tap.flagsChanged(command: false, shift: false, other: false, at: 6), "nothing held")
+_ = tap.flagsChanged(command: true, shift: true, other: false, at: 7)
+check(!tap.flagsChanged(command: false, shift: false, other: false, at: 7.3, keyDownAgo: 0.1),
+      "⌘⇧3 for a screenshot: the system took the 3, but a key went down while held")
+_ = tap.flagsChanged(command: true, shift: true, other: false, at: 8)
+check(tap.flagsChanged(command: false, shift: false, other: false, at: 8.3, keyDownAgo: 2),
+      "the last key was before ⌘⇧ → still a tap")
 
 // palette
 check(Command.filtered("").count == Command.allCases.count, "all commands")

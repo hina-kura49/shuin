@@ -684,14 +684,19 @@ struct ModifierTap {
     private var armedAt: Double?
 
     /// Feed every change of the modifier keys. Returns true when the tap is complete.
-    mutating func flagsChanged(command: Bool, shift: Bool, other: Bool, at time: Double) -> Bool {
+    /// `keyDownAgo` is how long ago the system last saw any key go down. Shortcuts the system takes
+    /// for itself (⌘⇧3, ⌘⇧4, ⌘⇧5 for screenshots) never reach us as key events, so this is how
+    /// we notice them: a key went down while ⌘⇧ was held, so it was a shortcut, not a tap.
+    mutating func flagsChanged(command: Bool, shift: Bool, other: Bool, at time: Double,
+                               keyDownAgo: Double = .infinity) -> Bool {
         if command && shift && !other {
             if armedAt == nil { armedAt = time }
             return false
         }
         if !command && !shift && !other, let start = armedAt {
             armedAt = nil
-            return time - start <= Self.maxSeconds
+            let held = time - start
+            return held <= Self.maxSeconds && keyDownAgo >= held
         }
         // only one of them is still held: keep waiting for the other to be let go
         if (command != shift) && !other { return false }

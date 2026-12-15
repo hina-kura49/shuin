@@ -333,7 +333,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         let f = e.modifierFlags
         let fire = tap.flagsChanged(command: f.contains(.command), shift: f.contains(.shift),
                                     other: !f.intersection([.control, .option, .capsLock, .function]).isEmpty,
-                                    at: e.timestamp)
+                                    at: e.timestamp,
+                                    keyDownAgo: CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown))
         if fire {
             logger.info("⌘⇧ tap")
             DispatchQueue.main.async { self.togglePanel() }
