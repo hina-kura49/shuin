@@ -4,56 +4,280 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shuin（朱印）— キーボードだけの Mac の ToDo ボード</title>
-<meta name="description" content="Command と Shift を押して離すだけで開く、キーボードだけで使える Mac の ToDo ボード。Claude Code からも足せる。無料・オープンソース。">
-<meta property="og:title" content="Shuin（朱印）">
-<meta property="og:description" content="キーボードだけで使える Mac の ToDo ボード。Claude Code からも足せる。">
+<meta name="description" content="⌘⇧ を押して離すだけで開く、キーボードだけで使える Mac の ToDo ボード。Claude Code からも足せる。無料・オープンソース。">
+<meta property="og:title" content="Shuin（朱印）— キーボードだけの Mac の ToDo ボード">
+<meta property="og:description" content="⌘⇧ を押して離すだけで開く。Claude Code からも足せる。無料・オープンソース。">
 <meta property="og:image" content="https://hina-kura49.github.io/shuin/icon.png">
+<meta name="twitter:card" content="summary">
 <link rel="icon" href="icon.png">
 <style>
-  :root { --bg:#141414; --fg:#ededed; --dim:#8a8a8a; --line:#262626; --shu:#e5482f; }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg);
-         font:400 16px/1.7 -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif; }
-  main { max-width:600px; margin:0 auto; padding:72px 24px 48px; }
-  header { text-align:center; }
-  header img { width:112px; height:112px; }
-  h1 { font-size:34px; font-weight:600; margin:16px 0 4px; letter-spacing:.02em; }
-  h1 span { color:var(--dim); font-weight:400; font-size:22px; }
-  .lead { color:var(--dim); margin:0 0 32px; }
-  .dl { display:inline-block; background:var(--shu); color:#fff; text-decoration:none;
-        font-weight:600; padding:14px 32px; border-radius:10px; }
-  .dl:hover { filter:brightness(1.1); }
-  .req { color:var(--dim); font-size:13px; margin-top:12px; }
-  ul { list-style:none; padding:0; margin:56px 0 0; border-top:1px solid var(--line); }
-  li { padding:14px 0; border-bottom:1px solid var(--line); }
-  kbd { font:500 13px ui-monospace, Menlo, monospace; background:#222; border:1px solid #333;
-        border-radius:5px; padding:1px 6px; }
-  footer { margin-top:48px; text-align:center; color:var(--dim); font-size:13px; }
-  footer a { color:var(--dim); }
+:root{
+  --bg:#0a0a0a; --fg:#ededed; --dim:#8b8b8b; --faint:#5c5c5c;
+  --line:rgba(255,255,255,.08); --card:#1b1b1b; --lane:rgba(255,255,255,.028);
+  --shu:#e5484d; --started:#f2be4a;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);-webkit-font-smoothing:antialiased;
+  font:400 16px/1.7 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN",sans-serif}
+a{color:inherit}
+.wrap{max-width:1080px;margin:0 auto;padding:0 24px}
+kbd{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;
+  font:500 12px ui-monospace,SFMono-Regular,Menlo,monospace;color:#d6d6d6;background:linear-gradient(#262626,#1c1c1c);
+  border:1px solid #333;border-bottom-color:#2a2a2a;border-radius:6px;box-shadow:0 1px 0 #000}
+
+/* nav */
+nav{position:sticky;top:0;z-index:10;backdrop-filter:saturate(1.4) blur(14px);background:rgba(10,10,10,.7);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;height:60px;gap:28px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;text-decoration:none}
+.brand img{width:26px;height:26px}
+nav .links{display:flex;gap:24px;margin-left:auto;font-size:14px;color:var(--dim)}
+nav .links a{text-decoration:none}nav .links a:hover{color:var(--fg)}
+.btn{display:inline-flex;align-items:center;gap:8px;text-decoration:none;font-weight:600;border-radius:10px;transition:filter .15s,transform .15s}
+.btn:hover{filter:brightness(1.12)}.btn:active{transform:translateY(1px)}
+.btn.sm{font-size:13px;padding:7px 14px;background:#f2f2f2;color:#0a0a0a}
+.btn.lg{font-size:16px;padding:14px 28px;background:var(--shu);color:#fff;box-shadow:0 8px 32px rgba(229,72,77,.35),inset 0 1px 0 rgba(255,255,255,.25)}
+.btn.ghost{font-size:16px;padding:14px 24px;color:var(--fg);border:1px solid var(--line);background:rgba(255,255,255,.03)}
+
+/* hero */
+.hero{position:relative;text-align:center;padding:96px 0 40px;overflow:hidden}
+.hero:before{content:"";position:absolute;inset:-200px 0 auto;height:720px;pointer-events:none;
+  background:radial-gradient(600px 340px at 50% 30%,rgba(229,72,77,.22),transparent 70%)}
+.hero>*{position:relative}
+.pill{display:inline-flex;gap:8px;align-items:center;font-size:13px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:5px 14px;background:rgba(255,255,255,.03)}
+.pill b{color:var(--shu);font-weight:600}
+h1{font-size:clamp(40px,7vw,76px);line-height:1.12;letter-spacing:-.02em;font-weight:700;margin:24px 0 20px}
+h1 em{font-style:normal;background:linear-gradient(180deg,#ff6b6f,var(--shu));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{font-size:clamp(16px,2vw,19px);color:var(--dim);margin:0 auto 36px;max-width:620px}
+.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.req{margin-top:16px;font-size:13px;color:var(--faint)}
+
+/* app mock */
+.stage{position:relative;margin:64px auto 0;max-width:920px;perspective:1600px}
+.win{position:relative;text-align:left;border-radius:18px;background:rgba(0,0,0,.9);border:1px solid rgba(255,255,255,.1);
+  box-shadow:0 40px 120px rgba(0,0,0,.8),0 0 0 1px rgba(0,0,0,.6),0 0 80px rgba(229,72,77,.08);overflow:hidden;transform:rotateX(8deg);transform-origin:50% 0;transition:transform .8s}
+.stage:hover .win{transform:rotateX(0)}
+.bar{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line);font-size:13px}
+.sp{width:20px;height:20px;border-radius:6px;background:var(--shu);display:grid;place-items:center;font:700 11px sans-serif;color:#fff}
+.bar .t{font-weight:500}.bar .c{color:var(--faint)}
+.bar .r{margin-left:auto;display:flex;gap:8px;color:var(--faint);font-size:12px;align-items:center}
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:16px}
+.lane{background:var(--lane);border-radius:12px;padding:10px;min-height:300px}
+.lh{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--dim);padding:2px 4px 10px}
+.lh .n{color:var(--faint)}
+.ic{width:13px;height:13px;border-radius:50%;border:1.6px solid #6b6b6b;flex:none;position:relative}
+.ic.st{border-color:var(--started);background:conic-gradient(var(--started) 0 50%,transparent 0)}
+.ic.dn{border-color:var(--shu);background:var(--shu)}
+.ic.dn:after{content:"";position:absolute;left:3.4px;top:1.2px;width:3px;height:6px;border:solid #fff;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}
+.cards{position:relative;display:flex;flex-direction:column;gap:8px}
+.card{position:relative;background:linear-gradient(#202020,var(--card));border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.5;
+  transition:box-shadow .2s,border-color .2s,transform .25s,opacity .25s}
+.card .row{display:flex;gap:8px;align-items:flex-start}
+.card .ic{margin-top:3px}
+.card .meta{display:flex;gap:6px;margin:6px 0 0 21px;font-size:11.5px}
+.chip{border:1px solid var(--line);border-radius:6px;padding:0 6px;color:var(--dim)}
+.chip.red{color:var(--shu);border-color:rgba(229,72,77,.35)}
+.card.sel{border-color:rgba(229,72,77,.8);box-shadow:0 0 0 1px rgba(229,72,77,.5),0 6px 24px rgba(229,72,77,.15)}
+.card.grab{transform:scale(1.03) rotate(-1deg);box-shadow:0 0 0 1px var(--shu),0 14px 40px rgba(0,0,0,.6)}
+.card.done .txt{color:var(--faint);text-decoration:line-through;text-decoration-color:#444}
+.stamp{position:absolute;right:10px;top:50%;width:34px;height:34px;margin-top:-17px;border:2px solid var(--shu);border-radius:50%;color:var(--shu);
+  display:grid;place-items:center;font:700 13px "Hiragino Mincho ProN",serif;transform:rotate(-14deg) scale(2.2);opacity:0;transition:transform .25s cubic-bezier(.3,1.6,.5,1),opacity .2s}
+.card.stamped .stamp{transform:rotate(-14deg) scale(1);opacity:.9}
+.card.typing .txt:after{content:"";display:inline-block;width:1.5px;height:14px;background:var(--shu);margin-left:1px;vertical-align:-2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.keyhud{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:8px 14px;border-radius:12px;
+  background:rgba(30,30,30,.85);border:1px solid rgba(255,255,255,.1);backdrop-filter:blur(10px);font-size:13px;color:var(--dim);opacity:0;transition:opacity .2s}
+.keyhud.on{opacity:1}
+.keyhud kbd{height:28px;min-width:28px;font-size:14px;color:#fff}
+.foot{display:flex;gap:16px;padding:10px 18px;border-top:1px solid var(--line);font-size:11.5px;color:var(--faint)}
+.foot kbd{height:18px;min-width:18px;font-size:10.5px}
+
+/* sections */
+section{padding:120px 0 0}
+.eyebrow{font-size:13px;color:var(--shu);font-weight:600;letter-spacing:.08em}
+h2{font-size:clamp(30px,4.4vw,46px);line-height:1.2;letter-spacing:-.015em;margin:12px 0 16px;font-weight:700}
+.lede{color:var(--dim);max-width:620px;margin:0}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:48px}
+.tile{position:relative;border:1px solid var(--line);border-radius:18px;padding:28px;background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.01));overflow:hidden}
+.tile:hover{border-color:rgba(255,255,255,.14)}
+.tile h3{font-size:18px;margin:16px 0 6px;font-weight:600}
+.tile p{margin:0;color:var(--dim);font-size:14.5px}
+.tile .keys{display:flex;gap:6px;flex-wrap:wrap}
+.tile .keys kbd{height:32px;min-width:32px;font-size:14px}
+.tile.wide{grid-column:span 2}
+.tile .glow{position:absolute;inset:auto -40px -80px auto;width:220px;height:220px;background:radial-gradient(closest-side,rgba(229,72,77,.18),transparent);pointer-events:none}
+
+/* terminal */
+.split{display:grid;grid-template-columns:1fr 1.1fr;gap:56px;align-items:center}
+.term{border-radius:14px;border:1px solid rgba(255,255,255,.1);background:#0e0e0e;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.term .tb{display:flex;gap:7px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.term .tb i{width:11px;height:11px;border-radius:50%;background:#2c2c2c}
+.term pre{margin:0;padding:20px;font:13px/1.75 ui-monospace,SFMono-Regular,Menlo,monospace;color:#cfcfcf;white-space:pre-wrap}
+.term .p{color:var(--shu)}.term .d{color:var(--faint)}.term .ok{color:#8fd19e}
+
+/* final */
+.final{text-align:center;padding:140px 0 120px;position:relative}
+.final:before{content:"";position:absolute;inset:0;background:radial-gradient(500px 260px at 50% 60%,rgba(229,72,77,.16),transparent 70%);pointer-events:none}
+.final>*{position:relative}
+.final img{width:96px;height:96px;filter:drop-shadow(0 16px 40px rgba(229,72,77,.35))}
+footer{border-top:1px solid var(--line);padding:28px 0;font-size:13px;color:var(--faint)}
+footer .wrap{display:flex;gap:20px;flex-wrap:wrap}
+footer a{text-decoration:none}footer a:hover{color:var(--fg)}
+footer .r{margin-left:auto}
+
+@media (max-width:820px){
+  nav .links{display:none}
+  .board{grid-template-columns:1fr 1fr}.lane:nth-child(3){display:none}
+  .grid{grid-template-columns:1fr}.tile.wide{grid-column:auto}
+  .split{grid-template-columns:1fr;gap:32px}
+  .win{transform:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
-<main>
-  <header>
-    <img src="icon.png" alt="Shuin のアイコン">
-    <h1>Shuin <span>朱印</span></h1>
-    <p class="lead">キーボードだけで使える、Mac の ToDo ボード。</p>
-    <a class="dl" href="https://github.com/hina-kura49/shuin/releases/latest/download/Shuin-macos-universal.dmg">Mac 版をダウンロード</a>
-    <p class="req">無料・オープンソース（MIT）／ macOS 13 以降／ Apple 公証済み</p>
-  </header>
 
-  <ul>
-    <li><kbd>⌘</kbd><kbd>⇧</kbd> を押して離すだけで、どこからでも開く。<kbd>esc</kbd> でしまう。</li>
-    <li><kbd>i</kbd> で書く。<code>@明日 9時</code> と添えれば期限になり、時間に通知が来る。</li>
-    <li><kbd>h</kbd><kbd>j</kbd><kbd>k</kbd><kbd>l</kbd> で動き、<kbd>space</kbd> でつかんで運ぶ。<kbd>x</kbd> で完了。</li>
-    <li>Claude Code が「あとでやること」をコマンドで足してくれる。</li>
-    <li>最初に、触りながら覚えるチュートリアル。<kbd>?</kbd> でキーの一覧。</li>
-  </ul>
+<nav><div class="wrap">
+  <a class="brand" href="#"><img src="icon.png" alt="">Shuin</a>
+  <div class="links"><a href="#keys">操作</a><a href="#claude">Claude Code</a><a href="#more">機能</a><a href="https://github.com/hina-kura49/shuin">GitHub</a></div>
+  <a class="btn sm" href="https://github.com/hina-kura49/shuin/releases/latest/download/Shuin-macos-universal.dmg">ダウンロード</a>
+</div></nav>
 
-  <footer>
-    <a href="https://github.com/hina-kura49/shuin">GitHub</a> ・
-    <a href="https://github.com/hina-kura49/shuin/releases">すべてのリリース</a>
-  </footer>
-</main>
+<header class="hero"><div class="wrap">
+  <span class="pill"><b>無料</b>オープンソースの Mac アプリ</span>
+  <h1>やることを、<br><em>キーひとつで。</em></h1>
+  <p class="sub"><kbd>⌘</kbd> <kbd>⇧</kbd> を押して離すだけで、どこからでも開く ToDo のボード。マウスはいりません。Claude Code が残した「あとでやること」も、ここに集まります。</p>
+  <div class="cta">
+    <a class="btn lg" href="https://github.com/hina-kura49/shuin/releases/latest/download/Shuin-macos-universal.dmg">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M11.2 8.4c0-1.6 1.3-2.4 1.4-2.5-.8-1.1-2-1.3-2.4-1.3-1-.1-2 .6-2.5.6s-1.3-.6-2.2-.6C4.4 4.6 3.3 5.3 2.7 6.4c-1.2 2.1-.3 5.2.9 6.9.6.8 1.2 1.7 2.1 1.7.8 0 1.2-.5 2.2-.5s1.3.5 2.2.5c.9 0 1.5-.8 2-1.7.6-.9.9-1.8.9-1.9 0 0-1.8-.7-1.8-3zM9.6 3.6c.5-.6.8-1.4.7-2.2-.7 0-1.5.5-2 1-.4.5-.8 1.3-.7 2.1.8.1 1.5-.4 2-.9z"/></svg>
+      Mac 版をダウンロード</a>
+    <a class="btn ghost" href="https://github.com/hina-kura49/shuin">GitHub で見る</a>
+  </div>
+  <p class="req">macOS 13 以降 ・ Apple Silicon / Intel ・ Apple の公証済み ・ MIT ライセンス</p>
+
+  <div class="stage" aria-hidden="true">
+    <div class="win">
+      <div class="bar"><span class="sp">M</span><span class="t">メイン</span><span class="c" id="count">5</span>
+        <span class="r"><kbd>⌘K</kbd> コマンド</span></div>
+      <div class="board">
+        <div class="lane" data-lane="todo"><div class="lh"><span class="ic"></span>やること <span class="n" data-n></span></div><div class="cards"></div></div>
+        <div class="lane" data-lane="doing"><div class="lh"><span class="ic st"></span>進行中 <span class="n" data-n></span></div><div class="cards"></div></div>
+        <div class="lane" data-lane="done"><div class="lh"><span class="ic dn"></span>完了 <span class="n" data-n></span></div><div class="cards"></div></div>
+      </div>
+      <div class="foot"><span><kbd>h</kbd><kbd>j</kbd><kbd>k</kbd><kbd>l</kbd> 移動</span><span><kbd>i</kbd> 新しく</span><span><kbd>space</kbd> つかむ</span><span><kbd>x</kbd> 完了</span><span><kbd>?</kbd> キー一覧</span></div>
+      <div class="keyhud" id="hud"><kbd id="hudk">j</kbd><span id="hudt">下へ</span></div>
+    </div>
+  </div>
+</div></header>
+
+<section id="keys"><div class="wrap">
+  <div class="eyebrow">KEYBOARD FIRST</div>
+  <h2>手はキーボードから離さない。</h2>
+  <p class="lede">Vim のように <kbd>h</kbd><kbd>j</kbd><kbd>k</kbd><kbd>l</kbd> で動き、1 つのキーで 1 つのことをします。<kbd>esc</kbd> でしまえば、元の作業にすぐ戻れます。</p>
+  <div class="grid">
+    <div class="tile wide"><div class="keys"><kbd>⌘</kbd><kbd>⇧</kbd></div><h3>押して離すだけで開く</h3><p>Raycast のように、画面の真ん中に出ます。どのアプリを使っていても同じです（<kbd>⌃⇧T</kbd> でも開けます）。</p><div class="glow"></div></div>
+    <div class="tile"><div class="keys"><kbd>i</kbd></div><h3>書いて、Enter</h3><p>選んでいるカードのすぐ下に書けます。</p></div>
+    <div class="tile"><div class="keys"><kbd>space</kbd><kbd>l</kbd></div><h3>つかんで運ぶ</h3><p>列から列へ、カードを動かします。</p></div>
+    <div class="tile"><div class="keys"><kbd>x</kbd></div><h3>朱印を押す</h3><p>終えたら完了へ。名前の由来です。</p></div>
+    <div class="tile"><div class="keys"><kbd>⌘K</kbd></div><h3>コマンドの一覧</h3><p>設定・並び替え・Linear など、全部ここから。</p></div>
+  </div>
+</div></section>
+
+<section id="claude"><div class="wrap split">
+  <div>
+    <div class="eyebrow">FOR CLAUDE CODE</div>
+    <h2>AI が残した宿題を、<br>見える場所に。</h2>
+    <p class="lede">Claude Code は作業の終わりに「あとで確かめて」「返事を送って」と言い残します。画面を流れて忘れがちなそれを、Shuin がカードにして残します。<code>shuin guide</code> を読ませるだけで使い方を覚えます。</p>
+  </div>
+  <div class="term">
+    <div class="tb"><i></i><i></i><i></i></div>
+<pre><span class="d"># Claude Code が作業の最後に</span>
+<span class="p">$</span> shuin add --from claude --due "金 15:00" \
+    "PR #42 を実機で確かめてマージ"
+<span class="ok">added #23</span>
+
+<span class="p">$</span> shuin list
+[ ] #23 PR #42 を実機で確かめてマージ (due 金 15:00)
+[~] #19 リリースノートを書く
+[ ] #12 ドメインの更新</pre>
+  </div>
+</div></section>
+
+<section id="more"><div class="wrap">
+  <div class="eyebrow">AND MORE</div>
+  <h2>小さいけれど、足りている。</h2>
+  <div class="grid">
+    <div class="tile"><h3>期限と通知</h3><p><code>@明日 9時</code>・<code>金曜</code>・<code>+3d</code> と書くだけ。時間が来たら知らせます。</p></div>
+    <div class="tile"><h3>繰り返し</h3><p>毎日・平日・毎週・毎月。終えると次のカードが自動で出ます。</p></div>
+    <div class="tile"><h3>ワークスペース</h3><p><kbd>⇧</kbd><kbd>space</kbd> で仕事と私用を切り替え。</p></div>
+    <div class="tile"><h3>自分で決める列</h3><p>やること・進行中・完了のほかに、好きな列を足せます。</p></div>
+    <div class="tile"><h3>Linear の課題も</h3><p>自分の担当の課題を、読むだけで並べられます（任意）。</p></div>
+    <div class="tile"><h3>触って覚える</h3><p>初めて開くと、本物のカードで練習するチュートリアルが始まります。</p></div>
+  </div>
+</div></section>
+
+<div class="final"><div class="wrap">
+  <img src="icon.png" alt="">
+  <h2>今日のやることを、朱で締める。</h2>
+  <p class="lede" style="margin:0 auto 32px">無料・オープンソース。アカウントもいりません。データはあなたの Mac の中だけに。</p>
+  <a class="btn lg" href="https://github.com/hina-kura49/shuin/releases/latest/download/Shuin-macos-universal.dmg">Mac 版をダウンロード</a>
+</div></div>
+
+<footer><div class="wrap">
+  <span>Shuin（朱印）</span>
+  <a href="https://github.com/hina-kura49/shuin">GitHub</a>
+  <a href="https://github.com/hina-kura49/shuin/releases">リリース</a>
+  <a href="https://github.com/hina-kura49/shuin/blob/main/LICENSE">MIT ライセンス</a>
+  <span class="r">Made by hina-kura49</span>
+</div></footer>
+
+<script>
+(() => {
+  const lanes = {}; document.querySelectorAll('.lane').forEach(l => lanes[l.dataset.lane] = l.querySelector('.cards'));
+  const hud = document.getElementById('hud'), hudk = document.getElementById('hudk'), hudt = document.getElementById('hudt');
+  const seed = [
+    ['todo','請求書を送る','<span class="chip red">今日 17:00</span>'],
+    ['todo','PR #42 を実機で確かめる','<span class="chip">claude</span>'],
+    ['todo','週報を書く','<span class="chip">毎週</span>'],
+    ['doing','リリースノートを書く',''],
+    ['done','ドメインを更新する',''],
+  ];
+  const mk = ([lane,text,meta]) => {
+    const c = document.createElement('div'); c.className = 'card' + (lane==='done'?' done stamped':'');
+    c.innerHTML = `<div class="row"><span class="ic ${lane==='doing'?'st':lane==='done'?'dn':''}"></span><span class="txt">${text}</span></div>${meta?`<div class="meta">${meta}</div>`:''}<span class="stamp">済</span>`;
+    return c;
+  };
+  const counts = () => document.querySelectorAll('.lane').forEach(l => l.querySelector('[data-n]').textContent = l.querySelectorAll('.card').length);
+  const reset = () => { Object.values(lanes).forEach(x => x.innerHTML=''); seed.forEach(s => lanes[s[0]].appendChild(mk(s))); counts(); };
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  let sel; const select = c => { document.querySelectorAll('.card.sel').forEach(x=>x.classList.remove('sel')); sel=c; c && c.classList.add('sel'); };
+  const key = async (k, t) => { hudk.textContent=k; hudt.textContent=t; hud.classList.add('on'); await wait(650); };
+  const setIc = (c, cls) => { const i=c.querySelector('.ic'); i.className='ic '+cls; };
+  const move = (c, lane, top) => { top ? lanes[lane].prepend(c) : lanes[lane].appendChild(c); counts(); };
+  async function run(){
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { reset(); return; }
+    for(;;){
+      reset(); await wait(900);
+      let cards = lanes.todo.querySelectorAll('.card');
+      await key('j','下へ'); select(cards[0]); await wait(500);
+      await key('j','下へ'); select(cards[1]); await wait(500);
+      await key('space','つかむ'); sel.classList.add('grab'); await wait(400);
+      await key('l','右の列へ'); move(sel,'doing',true); setIc(sel,'st'); await wait(500);
+      await key('space','置く'); sel.classList.remove('grab'); await wait(500);
+      await key('x','完了'); const c=sel; c.classList.add('done'); setIc(c,'dn'); await wait(250); c.classList.add('stamped'); await wait(700);
+      move(c,'done',true); await wait(700);
+      await key('h','左の列へ'); select(lanes.todo.querySelector('.card')); await wait(400);
+      await key('i','新しく');
+      const n = mk(['todo','','<span class="chip red">明日 9:00</span>']); n.querySelector('.meta').style.display='none'; n.classList.add('typing');
+      sel.after(n); select(n); counts();
+      const t = '見積もりに返事する @明日 9時'; const tx=n.querySelector('.txt');
+      for (const ch of t){ tx.textContent += ch; await wait(55); }
+      await key('↩','書いた'); n.classList.remove('typing'); tx.textContent='見積もりに返事する'; n.querySelector('.meta').style.display=''; await wait(1100);
+      hud.classList.remove('on'); select(null); await wait(1800);
+    }
+  }
+  run();
+})();
+</script>
 </body>
 </html>
