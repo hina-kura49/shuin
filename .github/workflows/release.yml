@@ -49,7 +49,10 @@ jobs:
           lipo -info target/universal/shuin target/Shuin.app/Contents/MacOS/Shuin
           mkdir -p dist/Shuin
           cp -R target/Shuin.app dist/Shuin/
-          cp target/universal/shuin .github/release/INSTALL.txt LICENSE dist/Shuin/
+          # The standalone CLI is the signed copy from inside the app; target/universal/shuin is unsigned.
+          cp target/Shuin.app/Contents/MacOS/shuin-cli dist/Shuin/shuin
+          cp .github/release/INSTALL.txt LICENSE dist/Shuin/
+          codesign --verify --strict --verbose=2 dist/Shuin/shuin
 
       # One submission covers the app and the standalone CLI (the same signed binary goes in the tar.gz).
       # A bare binary can't be stapled; Gatekeeper looks its ticket up online.
@@ -89,7 +92,7 @@ jobs:
           set -euo pipefail
           (cd dist && ditto -c -k --keepParent Shuin Shuin-macos-universal.zip)
           mkdir -p dist/tar
-          cp target/universal/shuin LICENSE THIRD_PARTY_NOTICES.md dist/tar/
+          cp dist/Shuin/shuin LICENSE THIRD_PARTY_NOTICES.md dist/tar/
           tar -czf dist/shuin-macos-universal.tar.gz -C dist/tar .
           (cd dist && shasum -a 256 Shuin-macos-universal.dmg Shuin-macos-universal.zip shuin-macos-universal.tar.gz > SHA256SUMS && cat SHA256SUMS)
 
