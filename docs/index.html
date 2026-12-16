@@ -1,282 +1,788 @@
 <!doctype html>
-<html lang="ja">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shuin（朱印）— キーボードだけの Mac の ToDo ボード</title>
-<meta name="description" content="⌘⇧ を押して離すだけで開く、キーボードだけで使える Mac の ToDo ボード。Claude Code からも足せる。無料・オープンソース。">
-<meta property="og:title" content="Shuin（朱印）— キーボードだけの Mac の ToDo ボード">
-<meta property="og:description" content="⌘⇧ を押して離すだけで開く。Claude Code からも足せる。無料・オープンソース。">
-<meta property="og:image" content="https://hina-kura49.github.io/shuin/icon.png">
-<meta name="twitter:card" content="summary">
+<title>Shuin — Less planning. More doing.</title>
+<meta name="description" content="A keyboard-only to-do board for Mac. Tap ⌘⇧ and it is there. Free and open source.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://hina-kura49.github.io/shuin/">
+<meta property="og:title" content="Shuin — Less planning. More doing.">
+<meta property="og:description" content="Like Linear, but on your Mac and for the keyboard. A to-do board you share with your AI agents.">
+<meta property="og:image" content="https://hina-kura49.github.io/shuin/og.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.png">
+<link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-:root{
-  --bg:#0a0a0a; --fg:#ededed; --dim:#8b8b8b; --faint:#5c5c5c;
-  --line:rgba(255,255,255,.08); --card:#1b1b1b; --lane:rgba(255,255,255,.028);
-  --shu:#e5484d; --started:#f2be4a;
-}
+/* Inter and Noto Sans JP (SIL Open Font License, see fonts/), cut down to the letters this page uses */
+@font-face{font-family:"Inter";src:url(fonts/inter.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Shuin JP";src:url(fonts/noto-jp.woff2) format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+3000-30FF,U+4E00-9FFF,U+FF00-FFEF}
+:root{--ink:#17152b;--muted:#50536b;--shu:#e4402f;--deep:#b3261a;--line:#e7e8ef;--soft:#f8f6f4;
+  --sans:"Inter","Shuin JP",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Hiragino Sans","Noto Sans CJK JP",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--ease:cubic-bezier(.2,.75,.25,1)}
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--fg);-webkit-font-smoothing:antialiased;
-  font:400 16px/1.7 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN",sans-serif}
-a{color:inherit}
-.wrap{max-width:1080px;margin:0 auto;padding:0 24px}
-kbd{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;
-  font:500 12px ui-monospace,SFMono-Regular,Menlo,monospace;color:#d6d6d6;background:linear-gradient(#262626,#1c1c1c);
-  border:1px solid #333;border-bottom-color:#2a2a2a;border-radius:6px;box-shadow:0 1px 0 #000}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{font-optical-sizing:auto;font-feature-settings:"cv11";margin:0;background:#fff;color:var(--ink);font:16px/1.7 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden;position:relative}
+a{color:inherit;text-decoration:none}
+::selection{background:var(--shu);color:#fff}
 
-/* nav */
-nav{position:sticky;top:0;z-index:10;backdrop-filter:saturate(1.4) blur(14px);background:rgba(10,10,10,.7);border-bottom:1px solid var(--line)}
-nav .wrap{display:flex;align-items:center;height:60px;gap:28px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:600;text-decoration:none}
-.brand img{width:26px;height:26px}
-nav .links{display:flex;gap:24px;margin-left:auto;font-size:14px;color:var(--dim)}
-nav .links a{text-decoration:none}nav .links a:hover{color:var(--fg)}
-.btn{display:inline-flex;align-items:center;gap:8px;text-decoration:none;font-weight:600;border-radius:10px;transition:filter .15s,transform .15s}
-.btn:hover{filter:brightness(1.12)}.btn:active{transform:translateY(1px)}
-.btn.sm{font-size:13px;padding:7px 14px;background:#f2f2f2;color:#0a0a0a}
-.btn.lg{font-size:16px;padding:14px 28px;background:var(--shu);color:#fff;box-shadow:0 8px 32px rgba(229,72,77,.35),inset 0 1px 0 rgba(255,255,255,.25)}
-.btn.ghost{font-size:16px;padding:14px 24px;color:var(--fg);border:1px solid var(--line);background:rgba(255,255,255,.03)}
+/* the band of colour behind the first screen */
+.aurora{position:absolute;top:0;left:0;width:100%;height:880px;z-index:0;clip-path:polygon(0 0,100% 0,100% 44%,0 95%);
+  background:radial-gradient(ellipse at 88% 4%,#ffd27a 0,transparent 46%),radial-gradient(ellipse at 62% 30%,#ff7a9c 0,transparent 50%),radial-gradient(ellipse at 6% 12%,#a4307c 0,transparent 52%),linear-gradient(115deg,#c9281c,#ee5340 42%,#ff9d6b);
+  background-size:160% 160%,155% 155%,150% 150%,180% 180%}
+.aurora canvas{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .9s}
+.aurora.gl{animation:none}
+.aurora.gl canvas{opacity:1}
+header,main,footer{position:relative;z-index:1}
+header{max-width:1200px;margin:auto;height:78px;display:flex;align-items:center;gap:28px;padding:0 28px;color:#fff}
+.brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700;letter-spacing:-.03em;margin-inline-end:auto}
+.brand img{width:26px;height:26px;border-radius:7px;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+nav{display:flex;gap:28px;font-size:14px;font-weight:600}
+nav a{opacity:.9}nav a:hover{opacity:1}
+header select{appearance:none;-webkit-appearance:none;background:none;border:0;color:#fff;font:600 14px var(--sans);cursor:pointer;opacity:.9}
+header select option{color:#111}
+.btn{display:inline-flex;align-items:center;gap:9px;border-radius:99px;padding:11px 20px;font-weight:650;font-size:15px;color:var(--shu);transition:transform .22s ease,background-color .22s ease,box-shadow .22s ease;white-space:nowrap}
+.btn:hover{transform:translateY(-2px)}.btn:active{transform:scale(.98)}
+.btn.dark{background:var(--ink);color:#fff;box-shadow:0 8px 20px -8px rgba(23,21,43,.6)}
+.btn.dark:hover{background:#2c2947}
+.btn.white{background:#fff;color:var(--ink);box-shadow:0 8px 22px -8px rgba(60,10,0,.45)}
+.btn.glass{background:rgba(255,255,255,.2);color:#fff}
+.btn.glass:hover{background:rgba(255,255,255,.32)}
+.btn.sm{padding:8px 15px;font-size:13.5px}
 
-/* hero */
-.hero{position:relative;text-align:center;padding:96px 0 40px;overflow:hidden}
-.hero:before{content:"";position:absolute;inset:-200px 0 auto;height:720px;pointer-events:none;
-  background:radial-gradient(600px 340px at 50% 30%,rgba(229,72,77,.22),transparent 70%)}
-.hero>*{position:relative}
-.pill{display:inline-flex;gap:8px;align-items:center;font-size:13px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:5px 14px;background:rgba(255,255,255,.03)}
-.pill b{color:var(--shu);font-weight:600}
-h1{font-size:clamp(40px,7vw,76px);line-height:1.12;letter-spacing:-.02em;font-weight:700;margin:24px 0 20px}
-h1 em{font-style:normal;background:linear-gradient(180deg,#ff6b6f,var(--shu));-webkit-background-clip:text;background-clip:text;color:transparent}
-.sub{font-size:clamp(16px,2vw,19px);color:var(--dim);margin:0 auto 36px;max-width:620px}
-.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
-.req{margin-top:16px;font-size:13px;color:var(--faint)}
+.hero{padding:56px 28px 0}
+.hero-grid{max-width:1144px;margin:auto}
+.copy{display:grid;grid-template-columns:1.1fr .9fr;gap:20px 56px;align-items:end}
+.copy .lead{grid-column:2;grid-row:1/3;align-self:end;padding-bottom:30px}
+.copy .actions{grid-column:1}
+.copy .note{grid-column:2;align-self:center}
+.pill{display:inline-flex;gap:9px;align-items:center;background:rgba(255,255,255,.22);color:#fff;border-radius:99px;padding:5px 14px;font-size:13px;font-weight:650}
+.pill i{width:7px;height:7px;border-radius:50%;background:#fff}
+h1{font-size:clamp(44px,6vw,86px);line-height:1;white-space:nowrap;letter-spacing:-.045em;font-weight:720;color:#fff;margin:24px 0 0;text-shadow:0 2px 30px rgba(120,20,0,.25)}
+.lead{color:rgba(255,255,255,.94);font-size:18px;font-weight:500;line-height:1.75;margin:0}
+.actions{display:flex;flex-wrap:wrap;gap:12px;margin:34px 0 0}
+.note{font-size:13px;color:rgba(255,255,255,.85)}
 
-/* app mock */
-.stage{position:relative;margin:64px auto 0;max-width:920px;perspective:1600px}
-.win{position:relative;text-align:left;border-radius:18px;background:rgba(0,0,0,.9);border:1px solid rgba(255,255,255,.1);
-  box-shadow:0 40px 120px rgba(0,0,0,.8),0 0 0 1px rgba(0,0,0,.6),0 0 80px rgba(229,72,77,.08);overflow:hidden;transform:rotateX(8deg);transform-origin:50% 0;transition:transform .8s}
-.stage:hover .win{transform:rotateX(0)}
-.bar{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line);font-size:13px}
-.sp{width:20px;height:20px;border-radius:6px;background:var(--shu);display:grid;place-items:center;font:700 11px sans-serif;color:#fff}
-.bar .t{font-weight:500}.bar .c{color:var(--faint)}
-.bar .r{margin-left:auto;display:flex;gap:8px;color:var(--faint);font-size:12px;align-items:center}
-.board{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:16px}
-.lane{background:var(--lane);border-radius:12px;padding:10px;min-height:300px}
-.lh{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--dim);padding:2px 4px 10px}
-.lh .n{color:var(--faint)}
-.ic{width:13px;height:13px;border-radius:50%;border:1.6px solid #6b6b6b;flex:none;position:relative}
-.ic.st{border-color:var(--started);background:conic-gradient(var(--started) 0 50%,transparent 0)}
-.ic.dn{border-color:var(--shu);background:var(--shu)}
-.ic.dn:after{content:"";position:absolute;left:3.4px;top:1.2px;width:3px;height:6px;border:solid #fff;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}
-.cards{position:relative;display:flex;flex-direction:column;gap:8px}
-.card{position:relative;background:linear-gradient(#202020,var(--card));border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.5;
-  transition:box-shadow .2s,border-color .2s,transform .25s,opacity .25s}
-.card .row{display:flex;gap:8px;align-items:flex-start}
-.card .ic{margin-top:3px}
-.card .meta{display:flex;gap:6px;margin:6px 0 0 21px;font-size:11.5px}
-.chip{border:1px solid var(--line);border-radius:6px;padding:0 6px;color:var(--dim)}
-.chip.red{color:var(--shu);border-color:rgba(229,72,77,.35)}
-.card.sel{border-color:rgba(229,72,77,.8);box-shadow:0 0 0 1px rgba(229,72,77,.5),0 6px 24px rgba(229,72,77,.15)}
-.card.grab{transform:scale(1.03) rotate(-1deg);box-shadow:0 0 0 1px var(--shu),0 14px 40px rgba(0,0,0,.6)}
-.card.done .txt{color:var(--faint);text-decoration:line-through;text-decoration-color:#444}
-.stamp{position:absolute;right:10px;top:50%;width:34px;height:34px;margin-top:-17px;border:2px solid var(--shu);border-radius:50%;color:var(--shu);
-  display:grid;place-items:center;font:700 13px "Hiragino Mincho ProN",serif;transform:rotate(-14deg) scale(2.2);opacity:0;transition:transform .25s cubic-bezier(.3,1.6,.5,1),opacity .2s}
-.card.stamped .stamp{transform:rotate(-14deg) scale(1);opacity:.9}
-.card.typing .txt:after{content:"";display:inline-block;width:1.5px;height:14px;background:var(--shu);margin-left:1px;vertical-align:-2px;animation:blink 1s steps(1) infinite}
+/* the live board: the same parts, sizes and colours as the real panel (app/Panel.swift, Look) */
+.trybar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;margin:64px 0 16px;color:rgba(255,255,255,.92);font-size:13.5px;font-weight:500;min-height:34px}
+.trybar .lbl{font-weight:650;color:#fff}
+.trybar .q{display:flex;align-items:center;gap:8px}
+.trybar .q i{width:13px;height:13px;border-radius:50%;border:1.6px solid rgba(255,255,255,.75);transition:all .25s}
+.trybar .q.ok{opacity:.6;text-decoration:line-through}.trybar .q.ok i{background:#fff;border-color:#fff}
+.trybar kbd{font:11.5px var(--mono);color:#fff;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);border-radius:5px;padding:1px 6px}
+.trybar .hint{opacity:.78}
+.trybar.fin b{color:#fff;font-size:15px}.trybar.fin .btn{margin-inline-start:auto}
+.winwrap{perspective:2200px;position:relative}
+.hud{position:absolute;left:50%;bottom:34px;translate:-50% 0;z-index:3;display:flex;align-items:center;gap:7px;padding:10px 16px 10px 12px;border-radius:15px;
+  background:rgba(24,24,27,.84);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:14.5px;font-weight:500;white-space:nowrap;
+  box-shadow:0 24px 50px -12px rgba(0,0,0,.65);opacity:0;transform:translateY(8px);transition:opacity .25s,transform .25s var(--ease);pointer-events:none}
+.hud.on{opacity:1;transform:none}
+.hud kbd{min-width:36px;height:36px;display:grid;place-items:center;padding:0 10px;border-radius:9px;background:linear-gradient(#fff,#e8e6e1);color:#17152b;font:650 15px var(--sans);box-shadow:0 3px 0 #a8a49c,0 6px 12px rgba(0,0,0,.3);animation:press .32s var(--ease)}
+@keyframes press{0%{transform:translateY(3px);box-shadow:0 0 0 #a8a49c}100%{transform:none}}
+.hud span{margin-inline-start:7px;color:rgba(255,255,255,.9)}
+.hud code{font:13px var(--mono);color:#ffb3a8;background:rgba(255,255,255,.08);border-radius:7px;padding:7px 10px}
+.card .caret{height:1.05em}
+.trybar .dot{width:8px;height:8px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px rgba(255,255,255,.25);animation:blink 1.6s steps(1) infinite}
+.win{--accent:#e5484d;--amber:#f2be4a;--faint:rgba(235,235,245,.45);
+  background:rgba(14,14,15,.96);border:1px solid rgba(255,255,255,.12);border-radius:12px;overflow:hidden;color:#f2f2f4;font-size:13.5px;cursor:pointer;text-align:start;
+  transform:rotateX(9deg) scale(.97);transform-origin:50% 0;
+  box-shadow:0 1px 0 rgba(255,255,255,.08) inset,0 60px 120px -30px rgba(60,10,20,.6),0 24px 50px -20px rgba(60,10,20,.45);transition:transform .7s var(--ease),box-shadow .7s}
+.win.live{transform:none;cursor:default;box-shadow:0 0 0 3px rgba(229,72,77,.45),0 60px 120px -30px rgba(60,10,20,.6),0 24px 50px -20px rgba(60,10,20,.45)}
+.win svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.tb{display:flex;align-items:center;gap:14px;height:52px;padding:0 14px;border-bottom:1px solid rgba(255,255,255,.07);color:var(--faint)}
+.tb .sp{display:flex;align-items:center;gap:7px;height:30px;padding:0 9px 0 6px;border-radius:7px;background:rgba(255,255,255,.06);color:#f2f2f4;font-weight:600;font-size:13px}
+.tb .sp img{width:18px;height:18px;border-radius:5px}
+.tb .sep{width:1px;height:22px;background:rgba(255,255,255,.1)}
+.tb .search{display:flex;align-items:center;gap:9px;font-size:15px;color:rgba(242,242,244,.85)}
+.tb .acts{margin-inline-start:auto;display:flex;gap:20px;font-size:12.5px}
+.tb .acts span{display:flex;align-items:center;gap:6px}
+.lanes{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:12px}
+.lane{background:rgba(255,255,255,.028);border-radius:10px;padding:6px 7px 10px;min-height:440px;transition:background .2s}
+.win.live .lane.here{background:rgba(255,255,255,.05)}
+.lt{display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;padding:8px 6px 11px}
+.lt em{font-style:normal;font-weight:400;color:var(--faint)}
+.lt .plus{margin-inline-start:auto;color:var(--faint);font-weight:300;font-size:17px;line-height:1}
+.si{width:13px;height:13px;border-radius:50%;border:1.4px solid rgba(235,235,245,.55);flex:none;display:grid;place-items:center}
+.si.doing{border-color:var(--amber);background:conic-gradient(var(--amber) 0 50%,transparent 0);background-clip:content-box;padding:2.2px}
+.si.done{border:0;background:var(--accent)}
+.si.done svg{width:9px;height:9px;stroke:#fff;stroke-width:2.2}
+.cards{display:flex;flex-direction:column;gap:9px}
+.card{position:relative;padding:11px 12px;border-radius:8px;line-height:1.35;
+  background:linear-gradient(#202022,#1b1b1c);border:1px solid rgba(255,255,255,.09);border-top-color:rgba(255,255,255,.13);
+  box-shadow:0 1px 1px rgba(0,0,0,.55),0 4px 8px rgba(0,0,0,.35);transition:transform .2s var(--ease),box-shadow .2s,border-color .15s}
+.card .ch{display:flex;justify-content:space-between;font-size:11px;color:var(--faint);margin-bottom:6px}
+.card .ct{display:flex;gap:8px;align-items:baseline}
+.card .ct .si{transform:translateY(1.5px)}
+.card .chips{display:flex;gap:6px;margin-top:9px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 6px;border:1px solid rgba(255,255,255,.08);border-radius:5px;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+.chip svg{width:11px;height:11px}
+.chip .bars{display:flex;gap:1.5px;align-items:flex-end;height:10px}.chip .bars i{width:2.5px;background:currentColor;border-radius:1px}
+.card .cr{font-size:11px;color:rgba(235,235,245,.34);margin-top:8px}
+.win.live .card.sel{border:1.5px solid var(--accent);padding:10.5px 11.5px}
+.win.live .card.grab{transform:translateY(-6px) rotate(-1.2deg) scale(1.03);box-shadow:0 24px 40px -12px #000,0 0 0 1px var(--accent),0 0 24px rgba(229,72,77,.35)}
+.card.done .t{color:var(--faint);text-decoration:line-through;text-decoration-color:rgba(235,235,245,.35)}
+.card input{all:unset;width:100%;color:#fff;caret-color:var(--accent)}
+.si.pop{animation:pop .38s cubic-bezier(.2,1.5,.4,1)}
+@keyframes pop{0%{transform:scale(.2);opacity:0}100%{transform:scale(1);opacity:1}}
+.row .ck svg{width:10px;height:10px;fill:none;stroke:#fff;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.card.arrive{animation:arrive 2.6s var(--ease)}
+@keyframes arrive{0%{opacity:0;transform:translateY(-12px);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 0 30px rgba(229,72,77,.5)}12%{opacity:1;transform:none;border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 0 30px rgba(229,72,77,.5)}70%{border-color:var(--accent)}}
+.winfoot{display:flex;justify-content:space-between;align-items:center;gap:12px;height:40px;padding:0 14px;border-top:1px solid rgba(255,255,255,.07);color:var(--faint);font-size:12px}
+.winfoot .hints{display:flex;align-items:center;gap:7px}.winfoot .hints kbd{margin-inline-start:10px}
+.winfoot kbd{font:11px var(--sans);color:rgba(242,242,244,.8);border:1px solid rgba(255,255,255,.14);border-radius:4px;padding:0 5px;min-width:18px;text-align:center}
+
+.features{max-width:1144px;margin:96px auto 0;display:grid;grid-template-columns:repeat(3,1fr);gap:18px;padding:0 28px 104px}
+.feature{background:#fff;border:1px solid var(--line);border-radius:16px;padding:28px 28px 30px;box-shadow:0 1px 2px rgba(23,21,43,.04),0 12px 30px -18px rgba(23,21,43,.18);transition:transform .25s var(--ease),box-shadow .25s}
+.feature:hover{transform:translateY(-3px);box-shadow:0 1px 2px rgba(23,21,43,.04),0 22px 40px -20px rgba(23,21,43,.28)}
+.vis-k{display:flex;gap:7px;height:44px;align-items:center}
+.kc{display:inline-grid;place-items:center;min-width:40px;height:40px;padding:0 9px;border-radius:9px;background:linear-gradient(#fff,#f4f2ef);border:1px solid #e2ded7;box-shadow:0 2px 0 #d8d3cb,0 6px 14px -6px rgba(40,20,10,.25);font:600 16px var(--sans);color:var(--ink)}
+.kc small{display:block;font-size:8.5px;font-weight:500;color:#9a97a3;margin-top:-6px}
+.kc.on{background:linear-gradient(#fff4f1,#ffe6e0);border-color:#f3c2b8;color:var(--deep);box-shadow:0 2px 0 #eab0a3,0 6px 14px -6px rgba(180,40,20,.35)}
+.vis-c{display:inline-flex;align-items:center;height:40px;padding:0 13px;border-radius:9px;background:#16151c;color:#ecebf0;font:13px var(--mono);box-shadow:0 8px 18px -8px rgba(23,21,43,.5)}
+.vis-c b{color:#ff8a76;font-weight:400;margin-inline-end:8px}
+.lanes-mini{gap:6px;flex-wrap:wrap}.lanes-mini span{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:8px;background:#16151c;color:#ecebf0;font-size:12.5px;font-weight:600}
+.lanes-mini i{width:11px;height:11px;border-radius:50%;border:1.4px solid #9b99a5}.lanes-mini i.h{border-color:#f2be4a;background:conic-gradient(#f2be4a 0 50%,transparent 0);background-clip:content-box;padding:1.6px}.lanes-mini i.d{border:0;background:#e5484d}
+.feature h3{font-size:19px;letter-spacing:-.02em;margin:22px 0 6px}
+.feature p{margin:0;color:var(--muted);font-size:14.5px}
+
+.sec{position:relative;border-top:1px solid var(--line)}
+.center{text-align:center;margin-inline:auto}.intro.center{max-width:720px}.intro.center p{margin-inline:auto}
+.map{position:relative;max-width:1080px;margin:56px auto 26px;aspect-ratio:1000/680;border:1px solid var(--line);border-radius:22px;
+  background:radial-gradient(circle at 50% 50%,rgba(228,64,47,.10),transparent 42%),radial-gradient(rgba(23,21,43,.13) 1px,transparent 1.2px) 0 0/22px 22px,#fff;
+  box-shadow:0 30px 60px -36px rgba(23,21,43,.3);overflow:hidden}
+.wires{position:absolute;inset:0;width:100%;height:100%}
+.wires path{fill:none;stroke:#e9a99f;stroke-width:1.4;stroke-dasharray:4 6;vector-effect:non-scaling-stroke;animation:march 1.4s linear infinite}
+@keyframes march{to{stroke-dashoffset:-20}}
+.wires circle{fill:var(--shu);filter:drop-shadow(0 0 5px rgba(228,64,47,.8))}
+.hub,.node,.edge{position:absolute;translate:-50% -50%}
+.hub{left:50%;top:50%;width:15%;aspect-ratio:1.15;display:grid;place-items:center;align-content:center;gap:6px;border-radius:18px;background:#16151c;color:#fff;
+  box-shadow:0 0 0 1px rgba(255,255,255,.08) inset,0 0 0 6px rgba(228,64,47,.12),0 0 60px rgba(228,64,47,.45),0 20px 40px -14px rgba(23,21,43,.6)}
+.hub img{width:44px;height:44px;border-radius:11px}.hub b{font-size:15px}.hub small{font-size:11px;color:#a9a7b3}
+.node{min-width:19%;padding:14px 18px;border-radius:14px;background:#fff;border:1px solid #e4e2ea;text-align:center;box-shadow:0 10px 24px -14px rgba(23,21,43,.35)}
+.node b{display:block;font-size:15.5px;letter-spacing:-.01em}.node small{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.node.you{background:#fff5f2;border-color:#f6c9bf}
+.edge{padding:6px 12px;border-radius:9px;background:var(--shu);color:#fff;font:500 12.5px var(--mono);white-space:nowrap;box-shadow:0 8px 18px -8px rgba(228,64,47,.8)}
+.sec.soft{background:var(--soft)}
+.in{max-width:1200px;margin:auto;padding:104px 28px;position:relative}
+
+.in>*{position:relative}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:70px;align-items:center}
+.eyebrow{color:var(--shu);font-weight:700;font-size:15px}
+h2{font-size:clamp(34px,4.6vw,60px);line-height:1.1;letter-spacing:-.035em;font-weight:700;margin:16px 0 18px}
+:lang(ja) h2{letter-spacing:-.02em;line-height:1.25}
+.sec p{color:var(--muted);max-width:560px;margin:0 0 12px}
+.small{font-size:13.5px;color:#7b7e93}
+.tag{display:inline-block;background:#fdece9;color:var(--deep);border-radius:99px;padding:4px 13px;font-size:13px;font-weight:650}
+
+.keyboard{min-height:320px;border-radius:16px;border:1px solid #f3d9cf;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;
+  background:radial-gradient(ellipse at 78% 12%,#ffc9a8,transparent 62%),linear-gradient(135deg,#ffe9e2,#fff3df)}
+.keys{display:flex;gap:16px}
+.key{--d:0;position:relative;display:grid;place-items:center;width:96px;height:96px;border-radius:17px;font-size:44px;color:var(--ink);cursor:pointer;user-select:none;-webkit-user-select:none;
+  background:linear-gradient(#fff,#f4f1ee);box-shadow:inset 0 1px 0 #fff,inset 0 -3px 5px rgba(120,60,40,.08),0 calc(9px - var(--d)*7px) 0 #dcc9c0,0 calc(10px - var(--d)*7px) 0 #c9b4aa,0 calc(26px - var(--d)*16px) 30px -6px rgba(150,60,30,.4);
+  transform:translateY(calc(var(--d)*7px));transition:transform .07s,box-shadow .07s}
+.key small{position:absolute;inset-inline-end:10px;bottom:8px;font-size:10.5px;color:#8a8298}
+.key.down{--d:1}
+
+.intro{margin-bottom:44px}
+.bento{display:grid;grid-template-columns:1.15fr 1fr;gap:18px}
+.tile{background:#fff;border:1px solid #e6e8ef;border-radius:14px;overflow:hidden;min-height:350px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 12px 32px rgba(50,40,80,.06);transition:transform .25s ease,box-shadow .25s ease}
+.tile:hover{transform:translateY(-4px);box-shadow:0 20px 46px rgba(50,40,80,.12)}
+.tc{padding:30px}
+.tile h3{font-size:23px;letter-spacing:-.03em;margin:0 0 8px}
+.tile p{margin:0;font-size:15px}
+.mock{margin:0 28px;border:1px solid #39393d;border-bottom:0;border-radius:11px 11px 0 0;background:#1a1a1d;color:#eee;padding:20px;box-shadow:0 14px 36px rgba(23,21,43,.25)}
+.mock .lbl{font-size:12px;color:#77757c}
+.mock .big{font-size:19px;margin:10px 0 20px}
+.mock .big em{font-style:normal;font:12px var(--mono);color:#ffb3a8;background:#3a2320;border-radius:5px;padding:2px 7px;margin-inline-start:6px;vertical-align:2px}
+.caret{display:inline-block;width:2px;height:1.1em;background:var(--shu);vertical-align:-.18em;margin-inline-start:2px;animation:blink 1s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
-.keyhud{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:8px 14px;border-radius:12px;
-  background:rgba(30,30,30,.85);border:1px solid rgba(255,255,255,.1);backdrop-filter:blur(10px);font-size:13px;color:var(--dim);opacity:0;transition:opacity .2s}
-.keyhud.on{opacity:1}
-.keyhud kbd{height:28px;min-width:28px;font-size:14px;color:#fff}
-.foot{display:flex;gap:16px;padding:10px 18px;border-top:1px solid var(--line);font-size:11.5px;color:var(--faint)}
-.foot kbd{height:18px;min-width:18px;font-size:10.5px}
+.row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #2e2e32;font-size:13.5px}
+.row:last-child{border:0}
+.row .ck{width:16px;height:16px;border-radius:50%;background:#e5484d;display:grid;place-items:center;flex:none}
+.row .sq{width:16px;height:16px;border:1.5px solid #5a5a60;border-radius:50%;flex:none}
+.row small{margin-inline-start:auto;font:11px var(--mono);color:#77757c}
+.mock pre{margin:10px 0 18px;font:12px/1.8 var(--mono);color:#bdbcc4;white-space:pre-wrap;direction:ltr;text-align:left}
+.mock pre b{color:var(--shu);font-weight:400}.mock pre u{text-decoration:none;color:#fff}
+.row s{color:#77757c}
 
-/* sections */
-section{padding:120px 0 0}
-.eyebrow{font-size:13px;color:var(--shu);font-weight:600;letter-spacing:.08em}
-h2{font-size:clamp(30px,4.4vw,46px);line-height:1.2;letter-spacing:-.015em;margin:12px 0 16px;font-weight:700}
-.lede{color:var(--dim);max-width:620px;margin:0}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:48px}
-.tile{position:relative;border:1px solid var(--line);border-radius:18px;padding:28px;background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.01));overflow:hidden}
-.tile:hover{border-color:rgba(255,255,255,.14)}
-.tile h3{font-size:18px;margin:16px 0 6px;font-weight:600}
-.tile p{margin:0;color:var(--dim);font-size:14.5px}
-.tile .keys{display:flex;gap:6px;flex-wrap:wrap}
-.tile .keys kbd{height:32px;min-width:32px;font-size:14px}
-.tile.wide{grid-column:span 2}
-.tile .glow{position:absolute;inset:auto -40px -80px auto;width:220px;height:220px;background:radial-gradient(closest-side,rgba(229,72,77,.18),transparent);pointer-events:none}
+.desktop{height:350px;border-radius:16px;overflow:hidden;position:relative;box-shadow:0 22px 44px rgba(50,40,80,.2);
+  background:radial-gradient(ellipse at 28% 8%,#ffd9a0,transparent 62%),linear-gradient(145deg,#e4402f,#ff8f7a 55%,#ffc2a8)}
+.menubar{height:30px;background:rgba(255,255,255,.2);display:flex;justify-content:space-between;align-items:center;padding:0 14px;font-size:11.5px;color:#fff;font-weight:600}
+.float{position:absolute;top:66px;left:9%;right:9%;background:#17171a;color:#eee;border:1px solid #46464b;border-radius:12px;padding:18px 20px;box-shadow:0 24px 60px rgba(40,10,0,.55);animation:float 6s ease-in-out infinite}
+.float strong{font-size:15px}
+.float .esc{font-size:11px;color:#77757c;text-align:end;margin-top:10px}
+@keyframes float{50%{translate:0 -9px}}
 
-/* terminal */
-.split{display:grid;grid-template-columns:1fr 1.1fr;gap:56px;align-items:center}
-.term{border-radius:14px;border:1px solid rgba(255,255,255,.1);background:#0e0e0e;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.6)}
-.term .tb{display:flex;gap:7px;padding:12px 14px;border-bottom:1px solid var(--line)}
-.term .tb i{width:11px;height:11px;border-radius:50%;background:#2c2c2c}
-.term pre{margin:0;padding:20px;font:13px/1.75 ui-monospace,SFMono-Regular,Menlo,monospace;color:#cfcfcf;white-space:pre-wrap}
-.term .p{color:var(--shu)}.term .d{color:var(--faint)}.term .ok{color:#8fd19e}
+.term{border-radius:13px;overflow:hidden;background:#141416;border:1px solid #2f2f33;box-shadow:0 22px 44px rgba(50,40,80,.22)}
+.term pre{margin:0;padding:22px 24px;min-height:190px;font:13px/2 var(--mono);color:#bdbcc4;white-space:pre-wrap;direction:ltr;text-align:left}
+.term .chrome{display:flex;align-items:center;gap:7px;padding:12px 15px;border-bottom:1px solid #2a2a2e}.term .chrome i{width:10px;height:10px;border-radius:50%;background:#3d3d42}.term .chrome span{margin:auto;color:#77757c;font-size:12px;transform:translateX(-20px)}
+#open .btn{margin-top:14px}
+.term b{color:#ff8f80;font-weight:400}.term u{text-decoration:none;color:#a5c29c}
 
-/* final */
-.final{text-align:center;padding:140px 0 120px;position:relative}
-.final:before{content:"";position:absolute;inset:0;background:radial-gradient(500px 260px at 50% 60%,rgba(229,72,77,.16),transparent 70%);pointer-events:none}
-.final>*{position:relative}
-.final img{width:96px;height:96px;filter:drop-shadow(0 16px 40px rgba(229,72,77,.35))}
-footer{border-top:1px solid var(--line);padding:28px 0;font-size:13px;color:var(--faint)}
-footer .wrap{display:flex;gap:20px;flex-wrap:wrap}
-footer a{text-decoration:none}footer a:hover{color:var(--fg)}
-footer .r{margin-left:auto}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:30px;margin-top:46px}
+.step{border-top:1px solid #cfd3df;padding-top:22px}
+.step b{font:13px var(--mono);color:var(--shu)}
+.step h3{font-size:23px;letter-spacing:-.03em;margin:12px 0 6px}
+.step p{font-size:15px}
+.open{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:#e3e6ee;border:1px solid #e3e6ee;border-radius:14px;overflow:hidden;margin:40px 0 26px;box-shadow:0 14px 38px rgba(50,40,80,.06)}
+.open>div{background:#fff;padding:32px}
+.open strong{font-size:40px;letter-spacing:-.05em;font-weight:650;color:var(--shu);line-height:1.2}
+.open p{font-size:14px;margin:6px 0 0}
+.faq{max-width:760px;margin:36px auto 0}
+.faq details{border-top:1px solid var(--line);padding:20px 0}
+.faq summary{cursor:pointer;font-weight:600;list-style:none;display:flex;justify-content:space-between;gap:12px}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";color:#9a9db0;font-size:20px;line-height:1}
+.faq details[open] summary::after{content:"−"}
+.faq p{font-size:15px;margin:10px 0 0;max-width:none}
 
-@media (max-width:820px){
-  nav .links{display:none}
-  .board{grid-template-columns:1fr 1fr}.lane:nth-child(3){display:none}
-  .grid{grid-template-columns:1fr}.tile.wide{grid-column:auto}
-  .split{grid-template-columns:1fr;gap:32px}
-  .win{transform:none}
+.cta{position:relative;z-index:1;text-align:center;color:#fff;padding:150px 24px 120px;clip-path:polygon(0 9%,100% 0,100% 100%,0 100%);
+  background:radial-gradient(ellipse at 50% 120%,rgba(228,64,47,.75),transparent 62%),radial-gradient(ellipse at 90% 0,rgba(255,157,107,.25),transparent 50%),var(--ink)}
+.cta .seal{width:92px;height:92px;margin:0 auto 34px;border:5px solid var(--shu);border-radius:16px;color:var(--shu);display:grid;place-items:center;transform:rotate(-8deg);filter:url(#ink)}
+.cta .seal svg{width:86%;height:86%;fill:currentColor}
+.cta h2{font-size:clamp(40px,6.6vw,84px);margin:0 0 14px}
+.cta p{color:#cfcbe0;margin:0 0 30px}
+.cta .note{margin-top:16px;color:#aaa6c0}
+footer{max-width:1200px;margin:auto;display:flex;flex-wrap:wrap;gap:14px 24px;justify-content:space-between;align-items:center;padding:28px;color:var(--muted);font-size:13.5px}
+footer .brand{font-size:17px;color:var(--ink);margin:0}
+footer a:hover{color:var(--shu)}
+
+@keyframes aurora{0%,100%{background-position:0% 30%,100% 0%,0% 0%,0% 50%}50%{background-position:100% 70%,0% 100%,100% 50%,100% 50%}}
+@keyframes enter{from{opacity:0;translate:0 22px}to{opacity:1;translate:0 0}}
+@media (prefers-reduced-motion:no-preference){
+  .aurora{animation:aurora 17s ease-in-out infinite}
+  header{animation:enter .65s both}
+  .copy>*{animation:enter .8s var(--ease) both}
+  .copy>*:nth-child(2){animation-delay:.09s}.copy>*:nth-child(3){animation-delay:.18s}.copy>*:nth-child(4){animation-delay:.27s}.copy>*:nth-child(5){animation-delay:.36s}
+  .winwrap{animation:enter .95s .18s both}
+  .ready .reveal{opacity:0;translate:0 24px;transition:opacity .7s ease,translate .7s var(--ease);transition-delay:var(--delay,0ms)}
+  .ready .reveal.vis{opacity:1;translate:0 0}
+  .faq details[open]>p{animation:enter .3s both}
 }
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+@media (max-width:900px){
+  .map{aspect-ratio:auto;height:auto;display:grid;gap:10px;padding:18px;background:#fff}.wires,.edge{display:none}.hub,.node{position:static;translate:none;width:auto;min-width:0;aspect-ratio:auto;padding:14px}
+  nav{display:none}
+  .copy{grid-template-columns:1fr}.copy .lead,.copy .actions,.copy .note{grid-column:1;grid-row:auto;padding:0}
+  .win,.win.live{transform:none}.tb .acts{display:none}.trybar .hint{display:none}
+  .aurora{height:900px;clip-path:polygon(0 0,100% 0,100% 84%,0 97%)}
+  .features{grid-template-columns:1fr;gap:14px;margin-top:60px;padding-bottom:60px}
+  .split,.bento,.steps{grid-template-columns:1fr;gap:30px}
+  .open{grid-template-columns:1fr 1fr}
+  .in{padding:66px 22px}.in::before{display:none}
+}
+@media (max-width:560px){
+  .hero{padding:28px 18px 0}h1{font-size:50px}
+  .hud{bottom:12px;font-size:12px;padding:7px 11px 7px 8px}.hud kbd{min-width:28px;height:28px;font-size:13px}.hud code{display:none}
+  .lanes{grid-template-columns:1fr}.lane{min-height:0}.winfoot .hints{display:none}.tb .search{font-size:13px}
+  .aurora{height:1240px}
+  header{padding:0 18px;gap:14px}header .btn{display:none}
+  .key{width:78px;height:78px;font-size:36px}
+}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="ink"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="3"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -.9 1.25"/><feComposite in="SourceGraphic" operator="in"/></filter>
+  <symbol id="mark" viewBox="0 0 24 24"><path d="M6.2 11.2 17.4 5.6c.9-.45 1.9.35 1.6 1.3l-.5 1.7c-.13.45-.45.82-.87 1.03L6.6 15.3c-.9.45-1.9-.35-1.6-1.3l.5-1.7c.13-.45.45-.82.87-1.03Z"/><path d="M6.2 16.6 17.4 11c.9-.45 1.9.35 1.6 1.3l-.5 1.7c-.13.45-.45.82-.87 1.03L6.6 20.7c-.9.45-1.9-.35-1.6-1.3l.5-1.7c.13-.45.45-.82.87-1.03Z"/></symbol>
+</svg>
+<div class="aurora" aria-hidden="true"><canvas id="flow"></canvas></div>
 
-<nav><div class="wrap">
+<header>
   <a class="brand" href="#"><img src="icon.png" alt="">Shuin</a>
-  <div class="links"><a href="#keys">操作</a><a href="#claude">Claude Code</a><a href="#more">機能</a><a href="https://github.com/hina-kura49/shuin">GitHub</a></div>
-  <a class="btn sm" href="https://github.com/hina-kura49/shuin/releases/latest/download/Shuin-macos-universal.dmg">ダウンロード</a>
-</div></nav>
+  <nav><a href="#ai" data-i="n3"></a><a href="#features" data-i="n1"></a><a href="#workflow" data-i="n2"></a><a href="#open" data-i="n4"></a><a href="https://github.com/hina-kura49/shuin">GitHub ↗</a></nav>
+  <select id="lang" aria-label="Language"><option value="en">English</option><option value="ja">日本語</option></select>
+  <a class="btn white sm dl" href="#"><span data-i="dl"></span> ↓</a>
+</header>
 
-<header class="hero"><div class="wrap">
-  <span class="pill"><b>無料</b>オープンソースの Mac アプリ</span>
-  <h1>やることを、<br><em>キーひとつで。</em></h1>
-  <p class="sub"><kbd>⌘</kbd> <kbd>⇧</kbd> を押して離すだけで、どこからでも開く ToDo のボード。マウスはいりません。Claude Code が残した「あとでやること」も、ここに集まります。</p>
-  <div class="cta">
-    <a class="btn lg" href="https://github.com/hina-kura49/shuin/releases/latest/download/Shuin-macos-universal.dmg">
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M11.2 8.4c0-1.6 1.3-2.4 1.4-2.5-.8-1.1-2-1.3-2.4-1.3-1-.1-2 .6-2.5.6s-1.3-.6-2.2-.6C4.4 4.6 3.3 5.3 2.7 6.4c-1.2 2.1-.3 5.2.9 6.9.6.8 1.2 1.7 2.1 1.7.8 0 1.2-.5 2.2-.5s1.3.5 2.2.5c.9 0 1.5-.8 2-1.7.6-.9.9-1.8.9-1.9 0 0-1.8-.7-1.8-3zM9.6 3.6c.5-.6.8-1.4.7-2.2-.7 0-1.5.5-2 1-.4.5-.8 1.3-.7 2.1.8.1 1.5-.4 2-.9z"/></svg>
-      Mac 版をダウンロード</a>
-    <a class="btn ghost" href="https://github.com/hina-kura49/shuin">GitHub で見る</a>
-  </div>
-  <p class="req">macOS 13 以降 ・ Apple Silicon / Intel ・ Apple の公証済み ・ MIT ライセンス</p>
-
-  <div class="stage" aria-hidden="true">
-    <div class="win">
-      <div class="bar"><span class="sp">M</span><span class="t">メイン</span><span class="c" id="count">5</span>
-        <span class="r"><kbd>⌘K</kbd> コマンド</span></div>
-      <div class="board">
-        <div class="lane" data-lane="todo"><div class="lh"><span class="ic"></span>やること <span class="n" data-n></span></div><div class="cards"></div></div>
-        <div class="lane" data-lane="doing"><div class="lh"><span class="ic st"></span>進行中 <span class="n" data-n></span></div><div class="cards"></div></div>
-        <div class="lane" data-lane="done"><div class="lh"><span class="ic dn"></span>完了 <span class="n" data-n></span></div><div class="cards"></div></div>
+<main>
+<section class="hero">
+  <div class="hero-grid">
+    <div class="copy">
+      <div><a class="pill" href="https://github.com/hina-kura49/shuin"><i></i><span data-i="pill"></span> ›</a>
+      <h1>Less planning.<br>More doing.</h1></div>
+      <p class="lead" data-i="lead"></p>
+      <div class="actions"><a class="btn white dl" href="#"><span data-i="dl"></span> ↓</a><a class="btn glass" href="#demo" id="try"><span data-i="try"></span></a></div>
+      <div class="note" data-i="note"></div>
+    </div>
+    <div class="trybar" id="quest"></div>
+    <div class="winwrap"><div class="hud" id="hud" aria-hidden="true"></div>
+      <div class="win" id="demo" tabindex="0" aria-label="Shuin live preview">
+        <div class="tb"><span class="sp"><img src="icon.png" alt=""><span data-i="w_main"></span><svg viewBox="0 0 14 14"><path d="m4 5.5 3 3 3-3"/></svg></span><span class="sep"></span><span class="search"><svg viewBox="0 0 16 16" style="width:17px;height:17px"><circle cx="7" cy="7" r="4.6"/><path d="m10.5 10.5 3.2 3.2"/></svg><span data-i="w_search"></span></span>
+          <span class="acts"><span><svg viewBox="0 0 14 14"><path d="M7 2.5v9M2.5 7h9"/></svg><span data-i="w_new"></span></span><span><svg viewBox="0 0 14 14"><path d="M4.5 11.5v-9M2.5 4.5l2-2 2 2M9.5 2.5v9M7.5 9.5l2 2 2-2"/></svg><span data-i="w_sort"></span></span><span><svg viewBox="0 0 14 14"><rect x="1.8" y="2.5" width="10.4" height="9" rx="1.6"/><path d="M5.3 2.5v9M8.7 2.5v9"/></svg><span data-i="w_st"></span></span><span>⌘ <span data-i="w_cmd"></span></span><span><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.2"/><path d="M5.6 5.6a1.5 1.5 0 1 1 2 1.4c-.4.2-.6.5-.6.9v.3M7 10h.01"/></svg><span data-i="w_help"></span></span></span></div>
+        <div class="lanes" id="lanes"></div>
+        <div class="winfoot"><span id="left"></span><span class="hints"><kbd>i</kbd><span data-i="w_new"></span><kbd>f</kbd><span data-i="w_find"></span><kbd>⌘,</kbd><span data-i="w_st"></span><kbd>⌘K</kbd><span data-i="w_cmd"></span></span></div>
       </div>
-      <div class="foot"><span><kbd>h</kbd><kbd>j</kbd><kbd>k</kbd><kbd>l</kbd> 移動</span><span><kbd>i</kbd> 新しく</span><span><kbd>space</kbd> つかむ</span><span><kbd>x</kbd> 完了</span><span><kbd>?</kbd> キー一覧</span></div>
-      <div class="keyhud" id="hud"><kbd id="hudk">j</kbd><span id="hudt">下へ</span></div>
     </div>
   </div>
-</div></header>
-
-<section id="keys"><div class="wrap">
-  <div class="eyebrow">KEYBOARD FIRST</div>
-  <h2>手はキーボードから離さない。</h2>
-  <p class="lede">Vim のように <kbd>h</kbd><kbd>j</kbd><kbd>k</kbd><kbd>l</kbd> で動き、1 つのキーで 1 つのことをします。<kbd>esc</kbd> でしまえば、元の作業にすぐ戻れます。</p>
-  <div class="grid">
-    <div class="tile wide"><div class="keys"><kbd>⌘</kbd><kbd>⇧</kbd></div><h3>押して離すだけで開く</h3><p>Raycast のように、画面の真ん中に出ます。どのアプリを使っていても同じです（<kbd>⌃⇧T</kbd> でも開けます）。</p><div class="glow"></div></div>
-    <div class="tile"><div class="keys"><kbd>i</kbd></div><h3>書いて、Enter</h3><p>選んでいるカードのすぐ下に書けます。</p></div>
-    <div class="tile"><div class="keys"><kbd>space</kbd><kbd>l</kbd></div><h3>つかんで運ぶ</h3><p>列から列へ、カードを動かします。</p></div>
-    <div class="tile"><div class="keys"><kbd>x</kbd></div><h3>朱印を押す</h3><p>終えたら完了へ。名前の由来です。</p></div>
-    <div class="tile"><div class="keys"><kbd>⌘K</kbd></div><h3>コマンドの一覧</h3><p>設定・並び替え・Linear など、全部ここから。</p></div>
+  <div class="features" id="features">
+    <article class="feature"><div class="vis-k lanes-mini"><span><i class="o"></i><x data-i="todo"></x></span><span><i class="h"></i><x data-i="doing"></x></span><span><i class="d"></i><x data-i="done"></x></span></div><h3 data-i="f1t"></h3><p data-i="f1d"></p></article>
+    <article class="feature"><div class="vis-k"><span class="kc">h</span><span class="kc">j</span><span class="kc">k</span><span class="kc">l</span><span class="kc">x</span></div><h3 data-i="f2t"></h3><p data-i="f2d"></p></article>
+    <article class="feature"><div class="vis-k"><span class="vis-c"><b>$</b>shuin add --from claude</span></div><h3 data-i="f3t"></h3><p data-i="f3d"></p></article>
   </div>
+</section>
+
+<section class="sec soft" id="ai"><div class="in">
+  <div class="intro center"><h2 data-i="s3_h"></h2><p data-i="s3_p"></p></div>
+  <div class="map">
+    <svg class="wires" viewBox="0 0 1000 680" preserveAspectRatio="none" aria-hidden="true"><path id="w0" d="M255,170 C360,170 360,330 425,330"/><path id="w1" d="M255,510 C360,510 360,350 425,350"/><path id="w2" d="M745,170 C640,170 640,330 575,330"/><path id="w3" d="M575,350 C640,350 640,510 745,510"/><path id="w4" d="M500,270 V110"/><path id="w5" d="M500,570 V410"/><circle r="4"><animateMotion dur="2.60s" begin="0.0s" repeatCount="indefinite"><mpath href="#w0"/></animateMotion></circle><circle r="4"><animateMotion dur="2.95s" begin="0.4s" repeatCount="indefinite"><mpath href="#w1"/></animateMotion></circle><circle r="4"><animateMotion dur="3.30s" begin="0.8s" repeatCount="indefinite"><mpath href="#w2"/></animateMotion></circle><circle r="4"><animateMotion dur="3.65s" begin="1.2s" repeatCount="indefinite"><mpath href="#w3"/></animateMotion></circle><circle r="4"><animateMotion dur="4.00s" begin="1.6s" repeatCount="indefinite"><mpath href="#w4"/></animateMotion></circle><circle r="4"><animateMotion dur="4.35s" begin="2.0s" repeatCount="indefinite"><mpath href="#w5"/></animateMotion></circle></svg>
+    <div class="hub"><img src="icon.png" alt=""><b>Shuin</b><small data-i="m_hub"></small></div>
+    <div class="node " style="left:15.0%;top:25.00%"><b data-i="m1"></b><small data-i="m1s"></small></div><div class="node " style="left:15.0%;top:75.00%"><b data-i="m2"></b><small data-i="m2s"></small></div><div class="node " style="left:85.0%;top:25.00%"><b data-i="m3"></b><small data-i="m3s"></small></div><div class="node " style="left:85.0%;top:75.00%"><b data-i="m4"></b><small data-i="m4s"></small></div><div class="node " style="left:50.0%;top:9.12%"><b data-i="m5"></b><small data-i="m5s"></small></div><div class="node you" style="left:50.0%;top:90.88%"><b data-i="m6"></b><small data-i="m6s"></small></div>
+    <span class="edge" style="left:35.5%;top:36.76%" data-i="e1"></span><span class="edge" style="left:35.5%;top:63.24%" data-i="e2"></span><span class="edge" style="left:64.5%;top:36.76%" data-i="e3"></span><span class="edge" style="left:64.5%;top:63.24%" data-i="e4"></span><span class="edge" style="left:50.0%;top:27.94%" data-i="e5"></span><span class="edge" style="left:50.0%;top:72.06%" data-i="e6"></span>
+  </div>
+  <p class="small center" data-i="s3_n"></p>
+</div>
+<div class="in" style="margin-top:72px"><div class="bento">
+  <article class="tile"><div class="tc"><h3 data-i="t1_t"></h3><p data-i="t1_d"></p></div>
+    <div class="mock"><div class="lbl">CLAUDE.md</div><pre><b>$</b> shuin guide &gt;&gt; CLAUDE.md
+
+<u># Shuin — guide for AI agents</u>
+Add things the user has to do later.
+
+  shuin add --from claude "what to do"
+  shuin list
+  shuin done ID</pre></div></article>
+  <article class="tile"><div class="tc"><h3 data-i="t2_t"></h3><p data-i="t2_d"></p></div>
+    <div class="mock"><div class="row"><span class="sq"></span><span data-i="r1"></span><small>claude</small></div><div class="row"><span class="sq"></span><span data-i="r2"></span></div><div class="row"><span class="ck"><svg viewBox="0 0 12 12"><path d="M2.8 6.2 5 8.4l4.2-4.8"/></svg></span><s data-i="r3"></s><small>claude</small></div></div></article>
+</div></div></section>
+
+<section class="sec" id="workflow"><div class="in split">
+  <div><h2 data-i="kb_h"></h2><p data-i="kb_p"></p></div>
+  <div class="keyboard"><div class="keys"><div class="key" id="kc"><span id="kcg">⌘</span><small id="kcl">command</small></div><div class="key" id="ks">⇧<small>shift</small></div></div><span class="small" data-i="kb_note"></span></div>
 </div></section>
 
-<section id="claude"><div class="wrap split">
-  <div>
-    <div class="eyebrow">FOR CLAUDE CODE</div>
-    <h2>AI が残した宿題を、<br>見える場所に。</h2>
-    <p class="lede">Claude Code は作業の終わりに「あとで確かめて」「返事を送って」と言い残します。画面を流れて忘れがちなそれを、Shuin がカードにして残します。<code>shuin guide</code> を読ませるだけで使い方を覚えます。</p>
-  </div>
-  <div class="term">
-    <div class="tb"><i></i><i></i><i></i></div>
-<pre><span class="d"># Claude Code が作業の最後に</span>
-<span class="p">$</span> shuin add --from claude --due "金 15:00" \
-    "PR #42 を実機で確かめてマージ"
-<span class="ok">added #23</span>
-
-<span class="p">$</span> shuin list
-[ ] #23 PR #42 を実機で確かめてマージ (due 金 15:00)
-[~] #19 リリースノートを書く
-[ ] #12 ドメインの更新</pre>
-  </div>
+<section class="sec soft"><div class="in split">
+  <div><h2 data-i="s2_h"></h2><p data-i="s2_p1"></p><p data-i="s2_p2"></p></div>
+  <div class="desktop"><div class="menubar"><span>●&nbsp;&nbsp; Finder&nbsp;&nbsp; File&nbsp;&nbsp; Edit</span><span>3&nbsp;&nbsp; ◉&nbsp;&nbsp; 10:42</span></div>
+    <div class="float"><strong>Shuin</strong><div class="row"><span class="sq"></span><span data-i="d1"></span></div><div class="row"><span class="sq"></span><span data-i="d2"></span></div><div class="row"><span class="sq"></span><span data-i="d3"></span></div><div class="esc">esc</div></div></div>
 </div></section>
 
-<section id="more"><div class="wrap">
-  <div class="eyebrow">AND MORE</div>
-  <h2>小さいけれど、足りている。</h2>
-  <div class="grid">
-    <div class="tile"><h3>期限と通知</h3><p><code>@明日 9時</code>・<code>金曜</code>・<code>+3d</code> と書くだけ。時間が来たら知らせます。</p></div>
-    <div class="tile"><h3>繰り返し</h3><p>毎日・平日・毎週・毎月。終えると次のカードが自動で出ます。</p></div>
-    <div class="tile"><h3>ワークスペース</h3><p><kbd>⇧</kbd><kbd>space</kbd> で仕事と私用を切り替え。</p></div>
-    <div class="tile"><h3>自分で決める列</h3><p>やること・進行中・完了のほかに、好きな列を足せます。</p></div>
-    <div class="tile"><h3>Linear の課題も</h3><p>自分の担当の課題を、読むだけで並べられます（任意）。</p></div>
-    <div class="tile"><h3>触って覚える</h3><p>初めて開くと、本物のカードで練習するチュートリアルが始まります。</p></div>
-  </div>
+<section class="sec" id="open"><div class="in split">
+  <div><h2 data-i="s5_h"></h2><p data-i="s5_p"></p><a class="btn dark" href="https://github.com/hina-kura49/shuin"><span data-i="gh"></span> ↗</a></div>
+  <div class="term"><div class="chrome"><i></i><i></i><i></i><span>~</span></div><pre><b>$</b> git clone https://github.com/hina-kura49/shuin
+<b>$</b> cd shuin
+<b>$</b> ./app/build.sh --install
+<u data-i="o_built"></u>
+<b>$</b> cargo install --path .
+<u data-i="o_cli"></u></pre></div>
 </div></section>
 
-<div class="final"><div class="wrap">
-  <img src="icon.png" alt="">
-  <h2>今日のやることを、朱で締める。</h2>
-  <p class="lede" style="margin:0 auto 32px">無料・オープンソース。アカウントもいりません。データはあなたの Mac の中だけに。</p>
-  <a class="btn lg" href="https://github.com/hina-kura49/shuin/releases/latest/download/Shuin-macos-universal.dmg">Mac 版をダウンロード</a>
-</div></div>
+<section class="sec soft"><div class="in">
+  <div style="text-align:center"><h2 data-i="q_h"></h2></div>
+  <div class="faq"><details><summary data-i="q1"></summary><p data-i="a1"></p></details><details><summary data-i="q2"></summary><p data-i="a2"></p></details><details><summary data-i="q3"></summary><p data-i="a3"></p></details><details><summary data-i="q6"></summary><p data-i="a6"></p></details><details><summary data-i="q5"></summary><p data-i="a5"></p></details><details><summary data-i="q4"></summary><p data-i="a4"></p></details></div>
+</div></section>
+</main>
 
-<footer><div class="wrap">
-  <span>Shuin（朱印）</span>
-  <a href="https://github.com/hina-kura49/shuin">GitHub</a>
-  <a href="https://github.com/hina-kura49/shuin/releases">リリース</a>
-  <a href="https://github.com/hina-kura49/shuin/blob/main/LICENSE">MIT ライセンス</a>
-  <span class="r">Made by hina-kura49</span>
-</div></footer>
+<section class="cta">
+  <div class="seal" aria-hidden="true"><svg><use href="#mark"/></svg></div>
+  <h2>Make room for doing.</h2><p data-i="cta_p"></p>
+  <a class="btn white dl" href="#"><span data-i="dl"></span> ↓</a><div class="note" data-i="note"></div>
+</section>
+<footer><a class="brand" href="#"><img src="icon.png" alt="">Shuin</a><span data-i="foot"></span><a href="https://github.com/hina-kura49/shuin">GitHub ↗</a></footer>
 
 <script>
 (() => {
-  const lanes = {}; document.querySelectorAll('.lane').forEach(l => lanes[l.dataset.lane] = l.querySelector('.cards'));
-  const hud = document.getElementById('hud'), hudk = document.getElementById('hudk'), hudt = document.getElementById('hudt');
-  const seed = [
-    ['todo','請求書を送る','<span class="chip red">今日 17:00</span>'],
-    ['todo','PR #42 を実機で確かめる','<span class="chip">claude</span>'],
-    ['todo','週報を書く','<span class="chip">毎週</span>'],
-    ['doing','リリースノートを書く',''],
-    ['done','ドメインを更新する',''],
-  ];
-  const mk = ([lane,text,meta]) => {
-    const c = document.createElement('div'); c.className = 'card' + (lane==='done'?' done stamped':'');
-    c.innerHTML = `<div class="row"><span class="ic ${lane==='doing'?'st':lane==='done'?'dn':''}"></span><span class="txt">${text}</span></div>${meta?`<div class="meta">${meta}</div>`:''}<span class="stamp">済</span>`;
-    return c;
-  };
-  const counts = () => document.querySelectorAll('.lane').forEach(l => l.querySelector('[data-n]').textContent = l.querySelectorAll('.card').length);
-  const reset = () => { Object.values(lanes).forEach(x => x.innerHTML=''); seed.forEach(s => lanes[s[0]].appendChild(mk(s))); counts(); };
-  const wait = ms => new Promise(r => setTimeout(r, ms));
-  let sel; const select = c => { document.querySelectorAll('.card.sel').forEach(x=>x.classList.remove('sel')); sel=c; c && c.classList.add('sel'); };
-  const key = async (k, t) => { hudk.textContent=k; hudt.textContent=t; hud.classList.add('on'); await wait(650); };
-  const setIc = (c, cls) => { const i=c.querySelector('.ic'); i.className='ic '+cls; };
-  const move = (c, lane, top) => { top ? lanes[lane].prepend(c) : lanes[lane].appendChild(c); counts(); };
-  async function run(){
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { reset(); return; }
-    for(;;){
-      reset(); await wait(900);
-      let cards = lanes.todo.querySelectorAll('.card');
-      await key('j','下へ'); select(cards[0]); await wait(500);
-      await key('j','下へ'); select(cards[1]); await wait(500);
-      await key('space','つかむ'); sel.classList.add('grab'); await wait(400);
-      await key('l','右の列へ'); move(sel,'doing',true); setIc(sel,'st'); await wait(500);
-      await key('space','置く'); sel.classList.remove('grab'); await wait(500);
-      await key('x','完了'); const c=sel; c.classList.add('done'); setIc(c,'dn'); await wait(250); c.classList.add('stamped'); await wait(700);
-      move(c,'done',true); await wait(700);
-      await key('h','左の列へ'); select(lanes.todo.querySelector('.card')); await wait(400);
-      await key('i','新しく');
-      const n = mk(['todo','','<span class="chip red">明日 9:00</span>']); n.querySelector('.meta').style.display='none'; n.classList.add('typing');
-      sel.after(n); select(n); counts();
-      const t = '見積もりに返事する @明日 9時'; const tx=n.querySelector('.txt');
-      for (const ch of t){ tx.textContent += ch; await wait(55); }
-      await key('↩','書いた'); n.classList.remove('typing'); tx.textContent='見積もりに返事する'; n.querySelector('.meta').style.display=''; await wait(1100);
-      hud.classList.remove('on'); select(null); await wait(1800);
-    }
+const T = {
+en:{n1:"Features",n2:"Workflow",n3:"AI",n4:"Open source",dl:"Download for Mac",try:"▷&nbsp; Try it yourself",pill:"Free &amp; open source",
+ lead:"Like Linear, but on your Mac and for the keyboard.<br>A to-do board you share with your AI agents.",note:"Free forever · MIT License · macOS 13+",wintitle:"Shuin · live preview",
+ wake:"Tap {k} or click the board",awake:"esc to let go",
+ f1t:"A local Linear",f1d:"Columns and cards, as you know them. No account, no server: just a file on your Mac, open in a blink.",
+ f2t:"Never leave the keys",f2d:"Tap ⌘⇧ from any app. h j k l to move, space to carry, x to finish.",
+ f3t:"Your agent writes here too",f3d:"Claude Code adds what is left for you through a small CLI. Yours and its, in one place.",
+ kb_tag:"Keyboard first",kb_h:"There the moment<br>you think of it.",kb_p:"Press Command and Shift, then let go. Shuin appears over whatever you are doing. Press esc and you are back where you were.",kb_note:"Press and release. Stay in flow.",
+ s1_e:"01 / Designed for focus",s1_h:"Only what needs doing,<br>right in front of you.",s1_p:"Managing tasks should not become a task. Shuin is a small board that stays out of the way until you call it.",
+ t1_t:"Set up with one paste.",t1_d:"Add the output of shuin guide to CLAUDE.md or AGENTS.md. From then on, the agent knows how to use your board.",t1_l:"New card",t1_x:"Prepare the next release",
+ t2_t:"See who added what.",t2_d:"Cards from an agent carry its name. Finish them with x, like any other card.",r1:"Test PR #42 on a device",r2:"Renew the domain",r3:"Write the migration steps",
+ s2_e:"02 / Made for macOS",s2_h:"Always<br>within reach.",s2_p1:"A native app that weighs 4 MB. It floats over your work when you call it and leaves no window behind.",s2_p2:"If you like, the menu bar shows how many are left.",
+ d1:"Design review",d2:"Write the tests",d3:"Update the release notes",
+ s3_e:"01 / Human + AI",s3_h:"Your AI agents plug<br>straight into your board.",s3_p:"Shuin is a small hub on your Mac. Agents write to it with a command, Linear issues show up beside it, and you run it all from the keyboard.",s3_n:"Works with any agent that can run a command, such as Claude Code. Run shuin guide and hand it the text.",
+ s4_e:"03 / The workflow",s4_h:"Open. Write. Finish.",s4_p:"You will use it every day, so there is as little of it as possible.",
+ st1_t:"Open",st1_d:"Tap ⌘⇧ from any app.",st2_t:"Write",st2_d:"Press i, type, press Enter. Add @fri 15:00 for a deadline.",st3_t:"Finish",st3_d:"Press x when it is done. On to the next.",
+ s5_e:"04 / Open by design",s5_h:"All of it is on GitHub.",s5_p:"A Rust CLI and a Swift app, about 5,600 lines in all, under the MIT license. Read it, change it, or build it yourself with Rust and the Xcode Command Line Tools.",
+ o1_v:"$0",o1:"Free. There is no paid tier.",o2:"Open source license.",o3:"The whole download.",o4:"Accounts. Your to-dos stay on your Mac.",gh:"Explore on GitHub",
+ q_e:"Frequently asked questions",q_h:"Questions",q1:"Is Shuin free?",a1:"Yes. It is free and open source under the MIT license.",q2:"Which Macs does it run on?",a2:"macOS 13 or later, on Apple silicon and Intel.",
+ q3:"How do I open it?",a3:"Tap ⌘ and ⇧ together and let go, or press ⌃⇧T. esc closes it.",q4:"Where are my to-dos kept?",a4:"In a file on your Mac (~/Library/Application Support/shuin). There is no account and nothing to sign in to.",
+ cta_p:"Free and open source. On your Mac in a minute.",foot:"© Shuin · MIT License",
+ q_seal:"finish a card",q_carry:"carry one across",q_write:"write one",q_touch:"Tap a card to finish it",q_done:"That is all of it.",q_time:"You learned Shuin in {s} seconds.",
+
+ todo:"To do",
+ doing:"In progress",
+ done:"Done",
+ w_main:"Main",
+ w_search:"Search (f)",
+ w_new:"New",
+ w_sort:"Sort",
+ w_st:"Statuses",
+ w_cmd:"Commands",
+ w_help:"Help",
+ w_find:"Search",
+ left:"{n} open",
+ created:"Created 12/15",
+ due1:"Fri 15:00",
+ tryit:"Try it:", c1:"Reply to Mika about Friday",c2:"Test PR #42 on a device",c3:"Renew the domain",c4:"Write the release notes",c5:"Ship v0.1",ph:"What needs doing?",
+ q5:"Which AI tools work with it?",
+ a5:"Any agent that can run a command in your terminal, such as Claude Code. Run shuin guide and give it the text.",
+ m_hub:"on your Mac",
+ m1:"Claude Code",
+ m1s:"and other AI agents",
+ m2:"Terminal & scripts",
+ m2s:"cron, hooks, your tools",
+ m3:"Linear",
+ m3s:"issues assigned to you",
+ m4:"Mac notifications",
+ m4s:"when a deadline comes",
+ m5:"One file",
+ m5s:"~/Library/Application Support/shuin",
+ m6:"You",
+ m6s:"keyboard only",
+ e1:"shuin add",
+ e2:"shuin CLI",
+ e3:"read only",
+ e4:"--due",
+ e5:"save",
+ e6:"⌘⇧",
+ auto:"Playing the real keys",
+ auto2:"Click the board or tap {k} to try it yourself",
+ mine:"Your turn: h j k l move · space pick up · x finish · i write",
+ k_open:"Tap ⌘⇧ in any app",
+ k_j:"j and k to move",
+ k_grab:"space to pick it up",
+ k_l:"l to carry it across",
+ k_drop:"space to put it down",
+ k_x:"x to finish",
+ k_h:"h to go back",
+ k_i:"i to write a card",
+ typed:"Call the dentist @mon 9:00",
+ due2:"Mon 9:00",
+ k_enter:"Enter. The deadline is set",
+ k_ai:"Your agent added one",
+ k_esc:"esc, back to work",
+ o_built:"# builds Shuin.app, copies it to /Applications and opens it",
+ o_cli:"# optional: the shuin command in ~/.cargo/bin",
+ q6:"How is it different from Linear?",
+ a6:"Linear is for a team's issues. Shuin is for your own to-dos: on your Mac, no account, run from the keyboard. If you use Linear, Shuin can show the issues assigned to you next to your cards (read only).",},
+ja:{n1:"機能",n2:"使い方",n3:"AI",n4:"オープンソース",dl:"Mac 版をダウンロード",try:"▷&nbsp; 自分で操作する",pill:"無料・オープンソース",
+ lead:"キーボードから手を離したくない人のための、Mac の中で動く Linear のようなボード。<br>あなたと AI が、同じボードに書き込みます。",note:"ずっと無料 · MIT ライセンス · macOS 13 以降",wintitle:"Shuin · さわれる見本",
+ wake:"{k} を押して離すか、ボードをクリック",awake:"esc で戻る",
+ f1t:"手元で動く Linear",f1d:"列とカードは見慣れた形のまま。アカウントもサーバーもなく、Mac の中のファイルだけ。一瞬で開きます。",
+ f2t:"キーから手を離さない",f2d:"どのアプリからでも ⌘⇧。h j k l で動き、space で運び、x で完了。",
+ f3t:"AI も、ここに書く",f3d:"Claude Code が、あなたに残った仕事を小さな CLI で足していく。自分の分も AI の分も、ひとつの場所に。",
+ kb_tag:"キーボードが先",kb_h:"思いついたら、<br>すぐそこに。",kb_p:"Command と Shift を押して離すだけ。今の画面の上に Shuin が現れます。esc で元の作業へ戻れます。",kb_note:"押して、離す。流れを止めない。",
+ s1_e:"01 / 集中のための設計",s1_h:"やることだけが、<br>目の前にある。",s1_p:"タスク管理のために、タスクを増やさない。Shuin は、呼ぶまで出てこない小さなボードです。",
+ t1_t:"設定は、貼るだけ。",t1_d:"shuin guide の出力を CLAUDE.md や AGENTS.md に足すだけ。AI がボードの使い方を覚えます。",t1_l:"新しいカード",t1_x:"次のリリースを準備する",
+ t2_t:"誰が足したか、ひと目で。",t2_d:"AI が足したカードには名前が付きます。終えたら x。自分のカードと同じです。",r1:"PR #42 を実機で確かめる",r2:"ドメインを更新する",r3:"移行の手順を書く",
+ s2_e:"02 / macOS のために",s2_h:"いつでも、<br>手の届く場所に。",s2_p1:"4 MB の小さなネイティブアプリ。呼んだときだけ作業の上に現れ、窓を残しません。",s2_p2:"好みで、メニューバーに残りの数を出せます。",
+ d1:"設計レビュー",d2:"テストを書く",d3:"リリースノートを更新",
+ s3_e:"01 / 人と AI",s3_h:"AI とつながる、<br>あなたのボード。",s3_p:"Shuin は Mac の中の小さな拠点です。AI はコマンドで書き込み、Linear の課題も横に並び、あなたはキーボードだけで全部を回せます。",s3_n:"Claude Code など、コマンドを動かせる AI なら使えます。shuin guide の説明文を渡すだけです。",
+ s4_e:"03 / 流れ",s4_h:"開く。書く。終える。",s4_p:"毎日使うものだから、操作はできるだけ少なく。",
+ st1_t:"開く",st1_d:"どのアプリからでも ⌘⇧。",st2_t:"書く",st2_d:"i を押して書き、Enter。@金 15時 と添えれば期限になります。",st3_t:"終える",st3_d:"終わったら x。次の仕事へ。",
+ s5_e:"04 / 開かれた作り",s5_h:"コードは全部、GitHub に。",s5_p:"Rust の CLI と Swift のアプリ、合わせて約 5,600 行。MIT ライセンスです。読むのも、変えるのも自由。Rust と Xcode のコマンドラインツールがあれば、自分で組み立てられます。",
+ o1_v:"¥0",o1:"無料。有料プランはありません。",o2:"オープンソースライセンス。",o3:"ダウンロードはこれだけ。",o4:"アカウント。ToDo は Mac の中だけ。",gh:"GitHub で見る",
+ q_e:"よくある質問",q_h:"よくある質問",q1:"Shuin は無料ですか？",a1:"はい。MIT ライセンスで公開している、無料のオープンソースです。",q2:"どの Mac で使えますか？",a2:"macOS 13 以降。Apple シリコンと Intel の両方で動きます。",
+ q3:"どうやって開きますか？",a3:"⌘ と ⇧ を一緒に押して離すか、⌃⇧T を押します。esc で閉じます。",q4:"ToDo はどこに保存されますか？",a4:"Mac の中のファイルです（~/Library/Application Support/shuin）。アカウントもログインもありません。",
+ cta_p:"無料で、オープンソース。1 分であなたの Mac に。",foot:"© Shuin · MIT License",
+ q_seal:"カードを完了にする",q_carry:"となりへ運ぶ",q_write:"1 枚書く",q_touch:"カードをタップして完了にする",q_done:"これで全部です。",q_time:"{s} 秒で Shuin を覚えました。",
+ q5:"どの AI と使えますか？",
+ a5:"Claude Code など、端末でコマンドを動かせる AI なら使えます。shuin guide の説明文を渡してください。",
+ todo:"やること",
+ doing:"進行中",
+ done:"終えたもの",
+ w_main:"メイン",
+ w_search:"探す（f）",
+ w_new:"新しく",
+ w_sort:"並び替え",
+ w_st:"ステータス",
+ w_cmd:"コマンド",
+ w_help:"使い方",
+ w_find:"探す",
+ left:"残り {n}",
+ created:"作成 12/15",
+ due1:"金曜 15:00",
+ tryit:"さわってみる:", c1:"金曜の件、ミカに返信",c2:"PR #42 を実機で確かめる",c3:"ドメインを更新する",c4:"リリースノートを書く",c5:"v0.1 を出す",ph:"何をする？",
+ m_hub:"あなたの Mac の中",
+ m1:"Claude Code",
+ m1s:"ほかの AI のエージェントも",
+ m2:"端末・スクリプト",
+ m2s:"cron・hook・自分の道具",
+ m3:"Linear",
+ m3s:"自分の担当の課題",
+ m4:"Mac の通知",
+ m4s:"期限が来たら",
+ m5:"ファイルひとつ",
+ m5s:"~/Library/Application Support/shuin",
+ m6:"あなた",
+ m6s:"キーボードだけで",
+ e1:"shuin add",
+ e2:"shuin CLI",
+ e3:"読むだけ",
+ e4:"--due",
+ e5:"保存",
+ e6:"⌘⇧",
+ auto:"実際のキー操作を再生中",
+ auto2:"ボードをクリックするか {k} で、自分でも操作できます",
+ mine:"あなたの番: h j k l で移動 · space でつかむ · x で完了 · i で書く",
+ k_open:"どのアプリからでも ⌘⇧",
+ k_j:"j と k で上下に",
+ k_grab:"space でつかむ",
+ k_l:"l でとなりの列へ",
+ k_drop:"space で置く",
+ k_x:"x で完了",
+ k_h:"h で戻る",
+ k_i:"i で書く",
+ typed:"歯医者に電話 @月 9時",
+ due2:"月曜 9:00",
+ k_enter:"Enter。期限も入りました",
+ k_ai:"AI がカードを足しました",
+ k_esc:"esc で元の作業へ",
+ o_built:"# Shuin.app を組み立てて /Applications に入れ、起動する",
+ o_cli:"# 好みで: shuin コマンドを ~/.cargo/bin に",
+ q6:"Linear とどう違いますか？",
+ a6:"Linear はチームの課題のためのもの。Shuin は自分の ToDo のためのもので、Mac の中だけで動き、アカウントは要らず、キーボードで回せます。Linear を使っているなら、自分の担当の課題を Shuin のカードの横に並べて見られます（読むだけ）。",}
+};
+const $ = s => document.querySelector(s);
+const DL = 'https://github.com/hina-kura49/shuin/releases/latest/download/Shuin-macos-universal.dmg';
+document.querySelectorAll('.dl').forEach(a => a.href = DL);
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const touch = matchMedia('(pointer:coarse)').matches;
+const modKey = isMac ? 'Meta' : 'Control', modGlyph = isMac ? '⌘⇧' : 'Ctrl+Shift';
+let lang = 'en', t = T.en;
+
+/* ---------- the board ---------- */
+const keys = ['todo','doing','done'];
+const CHECK = '<svg viewBox="0 0 12 12"><path d="M2.8 6.2 5 8.4l4.2-4.8"/></svg>';
+const si = (k, pop) => `<i class="si ${k === 'todo' ? '' : k}${pop ? ' pop' : ''}">${k === 'done' ? CHECK : ''}</i>`;
+const CAL = '<svg viewBox="0 0 12 12"><rect x="1.5" y="2.3" width="9" height="8.2" rx="1.5"/><path d="M1.5 5h9M4 1.2v2M8 1.2v2"/></svg>';
+let nextId = 7;
+let data, touched = false, L = 0, R = 0, grabbing = false, writing = false, live = false;
+let quest = touch ? {seal:false} : {seal:false, carry:false, write:false}, t0 = 0, finished = null;
+let arrived = false;
+const seed = () => ({ todo:[{id:1,t:t.c1,due:t.due1},{id:2,t:t.c3,pri:3}].concat(arrived ? [{id:3,t:t.c2,due:t.due1,src:'claude'}] : []), doing:[{id:5,t:t.c4}], done:[{id:6,t:t.c5}] });
+const win = $('#demo'), lanesEl = $('#lanes'), questEl = $('#quest');
+const esc = s => s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function renderQuest(){
+  questEl.className = 'trybar';
+  questEl.innerHTML = auto ? `<span class="dot"></span><span class="lbl">${esc(t.auto)}</span><span class="hint">${esc(t.auto2.replace('{k}', modGlyph))}</span>`
+                           : `<span class="lbl">${esc(t.mine)}</span><span class="hint">${esc(t.awake)}</span>`;
+}
+function mark(){}
+function render(stamp){
+  lanesEl.innerHTML = '';
+  $('#left').textContent = t.left.replace('{n}', data.todo.length + data.doing.length);
+  keys.forEach((k, li) => {
+    const lane = document.createElement('div'); lane.className = 'lane' + (li === L ? ' here' : '');
+    lane.innerHTML = `<div class="lt">${si(k)}${esc(t[k])} <em>${data[k].length}</em>${k !== 'done' ? '<span class="plus">+</span>' : ''}</div><div class="cards"></div>`;
+    const cards = lane.querySelector('.cards');
+    data[k].forEach((c, ri) => {
+      const el = document.createElement('div');
+      el.className = 'card' + (c.arrive ? ' arrive' : '') + (k === 'done' ? ' done' : '') + (li === L && ri === R ? ' sel' : '') + (li === L && ri === R && grabbing ? ' grab' : '');
+      const pop = stamp && stamp[0] === k && stamp[1] === ri;
+      if (c.typing) { el.innerHTML = `<div class="ch"><span>#${c.id}</span></div><div class="ct">${si(k)}<span class="t"></span><span class="caret"></span></div>`; el.querySelector('.t').textContent = c.t; }
+      else if (c.input) el.innerHTML = `<div class="ch"><span>#${c.id}</span></div><div class="ct">${si(k)}<input id="newin" maxlength="60" autocomplete="off" placeholder="${esc(t.ph)}"></div>`;
+      else {
+        const chips = (c.due && k !== 'done' ? `<span class="chip">${CAL}${esc(c.due)}</span>` : '') + (c.pri ? `<span class="chip"><span class="bars"><i style="height:4px"></i><i style="height:7px"></i><i style="height:10px"></i></span></span>` : '');
+        el.innerHTML = `<div class="ch"><span>#${c.id}</span><span>${c.src ? esc(c.src) : ''}</span></div><div class="ct">${si(k, pop)}<span class="t"></span></div>${chips ? `<div class="chips">${chips}</div>` : ''}<div class="cr">${esc(t.created)}</div>`;
+        el.querySelector('.t').textContent = c.t;
+      }
+      el.addEventListener('click', e => { if (writing) return; if (!live && !touch) return; e.stopPropagation(); L = li; R = ri; if (k !== 'done') seal(); else render(); });
+      cards.appendChild(el);
+    });
+    lanesEl.appendChild(lane);
+  });
+  const inp = $('#newin');
+  if (inp) {
+    inp.focus({preventScroll:true});
+    inp.addEventListener('keydown', e => {
+      e.stopPropagation();
+      const arr = data[keys[L]];
+      if (e.key === 'Enter' && !e.isComposing) {
+        const v = inp.value.trim(), c = arr[R];
+        if (!v) { arr.splice(R, 1); R = Math.max(0, R - 1); }
+        else { const at = v.lastIndexOf(' @'); c.t = at > 0 ? v.slice(0, at) : v; c.due = at > 0 ? v.slice(at + 2) : ''; delete c.input; mark('write'); }
+        writing = false; render();
+      } else if (e.key === 'Escape') { arr.splice(R, 1); R = Math.max(0, R - 1); writing = false; render(); }
+    });
   }
-  run();
+}
+const clamp = () => { R = Math.max(0, Math.min(R, data[keys[L]].length - 1)); };
+function thud(){ lanesEl.classList.remove('shake'); void lanesEl.offsetWidth; lanesEl.classList.add('shake'); }
+function seal(){
+  const k = keys[L]; if (k === 'done' || !data[k].length) return;
+  touched = true;
+  const [c] = data[k].splice(R, 1); c.sealed = true; delete c.arrive; data.done.unshift(c);
+  L = 2; R = 0; grabbing = false; render(['done', 0]); mark('seal');
+}
+function wake(){
+  if (live) return; takeOver(); live = true; if (!t0) t0 = performance.now();
+  win.classList.add('live'); renderQuest(); render();
+  const r = win.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) win.scrollIntoView({block:'center'});
+}
+function sleep(){
+  if (!live) return; live = false; grabbing = false;
+  if (writing) { data[keys[L]].splice(R, 1); writing = false; clamp(); }
+  win.classList.remove('live'); renderQuest(); render();
+  idle = setTimeout(() => { if (!live) { auto = true; play(); } }, 6000);
+}
+win.addEventListener('click', e => { e.stopPropagation(); wake(); });
+document.addEventListener('click', e => { if (!e.target.closest('#try,.key')) sleep(); });
+$('#try').addEventListener('click', e => { e.preventDefault(); wake(); });
+/* ---------- the board plays the real keys by itself, like a screen recording; a click hands it over ---------- */
+const hud = $('#hud'), still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+let auto = !still, timers = [], idle = 0;
+function showKeys(keys, cap, code){
+  hud.innerHTML = keys.map(k => `<kbd>${esc(k)}</kbd>`).join('') + (code ? `<code>${esc(code)}</code>` : '') + `<span>${esc(cap)}</span>`;
+  hud.classList.remove('on'); void hud.offsetWidth; hud.classList.add('on');
+}
+function takeOver(){
+  clearTimeout(idle); if (!auto) return;
+  auto = false; timers.forEach(clearTimeout); timers = []; hud.classList.remove('on');
+  arrived = true; data = seed(); L = 0; R = 0; grabbing = false; writing = false;
+}
+function play(){
+  timers.forEach(clearTimeout); timers = [];
+  if (!auto) return;
+  arrived = false; data = seed(); L = 0; R = 0; grabbing = false; nextId = 7;
+  win.classList.remove('live'); hud.classList.remove('on'); renderQuest(); render();
+  let at = 0, w = null;
+  const then = (d, f) => { at += d; timers.push(setTimeout(() => { if (auto) f(); }, at)); };
+  then(1100, () => { showKeys(['⌘', '⇧'], t.k_open); win.classList.add('live'); render(); });
+  then(1600, () => { showKeys(['j'], t.k_j); step(0, 1); });
+  then(650,  () => { showKeys(['k'], t.k_j); step(0, -1); });
+  then(1000, () => { showKeys(['space'], t.k_grab); grabbing = true; render(); });
+  then(1000, () => { showKeys(['l'], t.k_l); step(1, 0); });
+  then(1050, () => { showKeys(['space'], t.k_drop); grabbing = false; render(); });
+  then(1150, () => { showKeys(['x'], t.k_x); seal(); });
+  then(1500, () => { showKeys(['h'], t.k_h); step(-1, 0); });
+  then(420,  () => { step(-1, 0); });
+  then(900,  () => { showKeys(['i'], t.k_i); const arr = data.todo; R = arr.length ? Math.min(R + 1, arr.length) : 0; w = {id:nextId++, t:'', typing:true}; arr.splice(R, 0, w); render(); });
+  [...t.typed].forEach((ch, n) => then(n ? 75 : 500, () => { w.t += ch; render(); }));
+  then(650,  () => { showKeys(['↵'], t.k_enter); const at2 = w.t.lastIndexOf(' @'); w.t = w.t.slice(0, at2); w.due = t.due2; delete w.typing; render(); });
+  then(1900, () => { showKeys([], t.k_ai, 'shuin add --from claude'); arrived = true; data.todo.push({id:3, t:t.c2, due:t.due1, src:'claude', arrive:true}); render(); data.todo.forEach(c => delete c.arrive); });
+  then(3000, () => { showKeys(['esc'], t.k_esc); win.classList.remove('live'); render(); });
+  then(2400, () => { hud.classList.remove('on'); });
+  then(900,  () => play());
+}
+function step(dl, dr){
+  if (grabbing && dl) {
+    const nl = Math.max(0, Math.min(2, L + dl)); if (nl === L) return;
+    touched = true;
+    const [c] = data[keys[L]].splice(R, 1); L = nl; R = 0; mark('carry');
+    if (keys[L] === 'done') { c.sealed = true; data.done.unshift(c); grabbing = false; render(['done', 0]); return; }
+    delete c.sealed; data[keys[L]].unshift(c);
+  } else if (grabbing && dr) {
+    const arr = data[keys[L]], nr = Math.max(0, Math.min(arr.length - 1, R + dr)); [arr[R], arr[nr]] = [arr[nr], arr[R]]; R = nr;
+  } else { L = Math.max(0, Math.min(2, L + dl)); R += dr; clamp(); }
+  render();
+}
+
+/* ---------- ⌘⇧ (Ctrl+Shift off the Mac): press both, let go ---------- */
+const kc = $('#kc'), ks = $('#ks');
+if (!isMac) { $('#kcg').textContent = '⌃'; $('#kcl').textContent = 'ctrl'; }
+let cmd = false, sh = false, armed = 0, dirty = false;
+addEventListener('keydown', e => {
+  if (e.key === modKey) { cmd = true; kc.classList.add('down'); }
+  else if (e.key === 'Shift') { sh = true; ks.classList.add('down'); }
+  else dirty = true;
+  if (cmd && sh && !armed) { armed = performance.now(); dirty = false; }
+  if (!live || writing || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  const eat = () => e.preventDefault();
+  if (k === 'j' || k === 'ArrowDown') { step(0, 1); eat(); }
+  else if (k === 'k' || k === 'ArrowUp') { step(0, -1); eat(); }
+  else if (k === 'h' || k === 'ArrowLeft') { step(-1, 0); eat(); }
+  else if (k === 'l' || k === 'ArrowRight') { step(1, 0); eat(); }
+  else if (k === ' ') { if (data[keys[L]].length) grabbing = !grabbing; render(); eat(); }
+  else if (k === 'x') { seal(); eat(); }
+  else if (k === 'i' || k === 'a') { eat(); touched = true; if (keys[L] === 'done') L = 0; const arr = data[keys[L]], at = arr.length ? R + 1 : 0; arr.splice(at, 0, {id:nextId++, t:'', input:true}); R = at; writing = true; render(); }
+  else if (k === 'Escape') { if (grabbing) { grabbing = false; render(); } else sleep(); }
+});
+addEventListener('keyup', e => {
+  if (e.key === modKey) { cmd = false; kc.classList.remove('down'); }
+  if (e.key === 'Shift') { sh = false; ks.classList.remove('down'); }
+  if (!cmd && !sh && armed) { const ok = !dirty && performance.now() - armed < 800; armed = 0; if (ok) live ? sleep() : wake(); }
+});
+addEventListener('blur', () => { cmd = sh = false; armed = 0; kc.classList.remove('down'); ks.classList.remove('down'); });
+[kc, ks].forEach(el => el.addEventListener('click', () => { kc.classList.add('down'); ks.classList.add('down'); setTimeout(() => { kc.classList.remove('down'); ks.classList.remove('down'); wake(); }, 150); }));
+
+/* ---------- language ---------- */
+function setLang(l, save){
+  lang = T[l] ? l : 'en'; t = T[lang];
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-i]').forEach(el => { const v = t[el.dataset.i]; if (v !== undefined) el.innerHTML = v; });
+  $('#lang').value = lang;
+  if (!touched) data = seed();
+  renderQuest(); render();
+  if (save) try { localStorage.setItem('shuin-lang', lang); } catch {}
+}
+let want = new URLSearchParams(location.search).get('lang');
+try { want = want || localStorage.getItem('shuin-lang'); } catch {}
+if (!want) want = (navigator.languages || [navigator.language || 'en']).map(x => x.slice(0, 2).toLowerCase()).find(x => T[x]);
+setLang(want || 'en');
+if (auto) play(); else { arrived = true; data = seed(); render(); }
+$('#lang').addEventListener('change', e => setLang(e.target.value, true));
+
+/* ---------- things rise into place as they come into view ---------- */
+if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion:reduce)').matches) {
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('vis'); io.unobserve(e.target); } }), {rootMargin:'0px 0px -20px 0px'});
+  document.querySelectorAll('.features>*, .in>*, .bento>*, .steps>*, .open>*, .cta>*').forEach(el => {
+    el.classList.add('reveal'); el.style.setProperty('--delay', Math.min([...el.parentElement.children].indexOf(el) * 65, 195) + 'ms'); io.observe(el); });
+  document.documentElement.classList.add('ready');
+}
+/* ---------- the band of colour: ribbons of ink that keep flowing ---------- */
+(() => {
+  const cv = $('#flow'), still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const gl = cv.getContext('webgl', {antialias:false, alpha:false, powerPreference:'low-power'});
+  if (!gl) return;
+  const vs = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
+  const fs = `precision mediump float;
+uniform vec2 r; uniform float t;
+float wave(vec2 p, float k){
+  return .5*sin(p.x*1.7 + k*.9 + 1.4*sin(p.y*2.3 - k*.6))
+       + .5*sin(p.y*2.9 - k*.7 + p.x*.8 + 1.6*sin(p.x*1.3 + k*.45));
+}
+float ribbon(float y, float at, float width){ return smoothstep(width, 0., abs(y - at)); }
+void main(){
+  vec2 uv = gl_FragCoord.xy / r; uv.y = 1. - uv.y;
+  vec2 p = vec2(uv.x * r.x / r.y, uv.y);
+  p = mat2(.966, .259, -.259, .966) * p;            /* run along the diagonal cut */
+  float fold = wave(p * .55, t);
+  float y = p.y + .2 * fold + .07 * wave(p * 1.3 + 4., t * 1.3);
+  vec3 c = mix(vec3(.74,.13,.09), vec3(.94,.33,.25), smoothstep(0., 1., uv.x + .25 * fold));
+  float plum  = ribbon(y, .10 + .10*sin(t*.5 + p.x*.9), .42) * smoothstep(.75, .0, uv.x);
+  float pink  = ribbon(y, .50 + .16*sin(t*.4 + p.x*1.3 + 1.), .26);
+  float amber = ribbon(y, .22 + .14*sin(t*.6 + p.x*1.1 + 2.4), .30) * smoothstep(.2, .95, uv.x);
+  float coral = ribbon(y, .78 + .12*sin(t*.45 + p.x*1.6 + 4.), .30);
+  c = mix(c, vec3(.60,.16,.44), plum * .8);
+  c = mix(c, vec3(1.,.47,.60), pink * (.55 + .3*wave(p*.8 + 9., t*.8)));
+  c = mix(c, vec3(1.,.82,.48), amber * .92);
+  c = mix(c, vec3(1.,.62,.42), coral * .7);
+  /* a thin sheen where a ribbon turns over, like folded silk */
+  float sheen = pow(.5 + .5*sin(y*9. + fold*3. + t*.8), 14.);
+  c += sheen * .07 * vec3(1.,.9,.8);
+  gl_FragColor = vec4(c, 1.);
+}`;
+  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return gl.getShaderParameter(o, gl.COMPILE_STATUS) ? o : null; };
+  const a = sh(gl.VERTEX_SHADER, vs), b = sh(gl.FRAGMENT_SHADER, fs); if (!a || !b) return;
+  const pr = gl.createProgram(); gl.attachShader(pr, a); gl.attachShader(pr, b); gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return;
+  gl.useProgram(pr);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const uR = gl.getUniformLocation(pr, 'r'), uT = gl.getUniformLocation(pr, 't');
+  /* the picture is soft, so half the pixels are plenty and the fan stays quiet */
+  const fit = () => { const w = Math.max(2, Math.round(cv.clientWidth / 2)), h = Math.max(2, Math.round(cv.clientHeight / 2));
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; gl.viewport(0, 0, w, h); } gl.uniform2f(uR, w, h); };
+  const draw = ms => { fit(); gl.uniform1f(uT, ms * .00042 + 3.); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+  let seen = true, id = 0;
+  const loop = ms => { id = 0; draw(ms); go(); };
+  const go = () => { if (!id && seen && !document.hidden && !still) id = requestAnimationFrame(loop); };
+  draw(0); cv.parentElement.classList.add('gl');
+  if ('IntersectionObserver' in window) new IntersectionObserver(es => { seen = es[0].isIntersecting; go(); }).observe(cv);
+  document.addEventListener('visibilitychange', go);
+  addEventListener('resize', () => { if (still) draw(0); });
+  cv.addEventListener('webglcontextlost', e => { e.preventDefault(); cv.parentElement.classList.remove('gl'); seen = false; });
+  go();
+})();
 })();
 </script>
 </body>
